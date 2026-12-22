@@ -7,8 +7,8 @@
     <key>CFBundleDisplayName</key><string>VelaPad</string>
     <key>CFBundleIdentifier</key><string>io.github.Meta1rus.VelaPad</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>0.3.2</string>
-    <key>CFBundleVersion</key><string>6</string>
+    <key>CFBundleShortVersionString</key><string>0.4.0</string>
+    <key>CFBundleVersion</key><string>7</string>
     <key>LSMinimumSystemVersion</key><string>14.0</string>
     <key>CFBundleIconFile</key><string>VelaPad</string>
     <key>CFBundleAllowMixedLocalizations</key><true/>

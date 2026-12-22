@@ -17,8 +17,8 @@ import PadCore
         let board = NSPasteboard.withUniqueName()
         defer { board.releaseGlobally() }
         precondition(board.writeObjects([item.item as! NSPasteboardWriting]))
-        let urls = board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]
-        precondition(urls?.first?.path == app.url.path)
+        let url = board.string(forType: .fileURL).flatMap { URL(string: $0) }
+        precondition(url?.isFileURL == true && url?.path == app.url.path)
         let size = view.bounds
         for inset: CGFloat in [0, 76] {
             for edge: DockEdge in [.left, .right, .bottom] {
