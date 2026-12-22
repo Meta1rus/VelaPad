@@ -98,7 +98,10 @@ import ServiceManagement
         let points = event.allTouches().filter {
             $0.type == .indirect && $0.phase.isSubset(of: .touching)
         }.map(\.normalizedPosition)
-        if pinch.update(points, opening: !owner.visible) { owner.toggle() }
+        guard let direction = pinch.update(points, at: event.timestamp) else { return }
+        if (direction == .inward && !owner.visible) || (direction == .outward && owner.visible) {
+            owner.toggle()
+        }
     }
 
     private func checkCorner() {
