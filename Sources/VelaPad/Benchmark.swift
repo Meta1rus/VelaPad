@@ -6,7 +6,12 @@ extension SmokeCheck {
     static func measureDrawing(_ app: App) {
         let pad = app.pad
         let list = Catalog.scan()
-        if let (_, legacy) = try? Catalog.legacyLayout(for: list) { pad.layoutState.board = legacy }
+        precondition(pad.storeURL == nil)
+        if CommandLine.arguments.contains("--current-grid"), let saved = try? SavedLayout.read() {
+            pad.layoutState = saved
+        } else if let (_, legacy) = try? Catalog.legacyLayout(for: list) {
+            pad.layoutState.board = legacy
+        }
         pad.apply(list)
         func frame(_ block: () -> Void) -> Double {
             let t = ProcessInfo.processInfo.systemUptime
@@ -21,8 +26,9 @@ extension SmokeCheck {
         func report(_ label: String, _ times: [Double]) {
             let ordered = times.sorted()
             guard !times.isEmpty else { return }
+            let median = (ordered[(ordered.count - 1) / 2] + ordered[ordered.count / 2]) / 2
             print(String(format: "%@ n=%d median %.2f ms · max %.2f ms", label, times.count,
-                         ordered[times.count/2], ordered.last!))
+                         median, ordered.last!))
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
             report("show grid", [frame { app.present() }])
@@ -43,8 +49,9 @@ extension SmokeCheck {
                 })
                 report("prepare again", (0..<8).map { _ in frame { pad.prepare() } })
                 if pages > 1 {
+                    if pages >= 3 { _ = frame { pad.activePage = 1; pad.rebuild() } }
                     let start = pad.activePage
-                    let delta: CGFloat = start > 0 ? 85 : -85
+                    let delta: CGFloat = start < pages - 1 ? -85 : 85
                     var previews = [Double]()
                     for _ in 0..<8 {
                         previews.append(frame { pad.followSwipe(delta: delta, time: 0.1) })
@@ -59,6 +66,23 @@ extension SmokeCheck {
                     } })
                     _ = frame { pad.resetSlide() }
                     precondition(pad.activePage == start)
+                    report("toggle editing", (0..<8).map { _ in frame { pad.pinnedEdit.toggle() } })
+                    _ = frame { pad.pinnedEdit = true }
+                    var editPreviews = [Double]()
+                    for _ in 0..<6 {
+                        editPreviews.append(frame { pad.followSwipe(delta: delta * 0.6, time: 0.1) })
+                        _ = frame { pad.resetSlide() }
+                    }
+                    report("edit previews", editPreviews)
+                    _ = frame { pad.followSwipe(delta: delta * 0.6, time: 0.1) }
+                    print("horizontal clip inset=\(pad.viewport.frame.minX) pt")
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.65) {
+                        print("interrupted gesture centered=\(pad.slide == nil && pad.deck.frame == pad.viewport.bounds && pad.activePage == start)")
+                        app.dismiss()
+                        fflush(stdout)
+                        exit(0)
+                    }
+                    return
                 }
                 app.dismiss()
                 fflush(stdout)
@@ -93,7 +117,7 @@ extension SmokeCheck {
                 if i > 0 { samples.append(duration) }
             }
             samples.sort()
-            print(String(format: "%@ median %.3f ms · p95 %.3f ms", label, samples[20], samples[37]))
+            print(String(format: "%@ median %.3f ms · p95 %.3f ms", label, (samples[19] + samples[20]) / 2, samples[37]))
         }
         measure("prepare") { _ in pad.prepare() }
         if pageCount > 1 {
