@@ -22,6 +22,8 @@ private let receiveFrame: VPFrameHandler = { generation, device, now, count, xy 
     private init() {}
     private var generation: UInt64 = 0
     private var sensors: [UInt32: Pinch] = [:]
+    private var contacts = Set<UInt32>()
+    var onFourTouches: (() -> Void)?
     private var onGesture: ((Pinch.Direction) -> Void)?
     private(set) var devices = 0
     private(set) var fourFingerFrames = 0
@@ -41,6 +43,8 @@ private let receiveFrame: VPFrameHandler = { generation, device, now, count, xy 
         VPStopTrackpads()
         devices = 0
         sensors.removeAll()
+        contacts.removeAll()
+        onFourTouches = nil
         onGesture = nil
     }
 
@@ -52,10 +56,12 @@ private let receiveFrame: VPFrameHandler = { generation, device, now, count, xy 
 
     private func recognize(device: UInt32, time: TimeInterval, count: Int, points: [CGPoint]) {
         guard count == 4 else {
+            if count < 3 { contacts.remove(device) }
             sensors[device, default: Pinch()].contactCount(count, at: time)
             return
         }
         fourFingerFrames += 1
+        if contacts.insert(device).inserted { onFourTouches?() }
         if let motion = sensors[device, default: Pinch()].update(points, at: time) {
             onGesture?(motion)
         }

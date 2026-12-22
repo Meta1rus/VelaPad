@@ -56,7 +56,7 @@ static bool loadDriver(void) {
     return driver.list && driver.observe && driver.forget && driver.start && driver.stop && driver.running;
 }
 
-static int receive(CFTypeRef ref, const Contact *reports, int size, double timestamp, int frame) {
+static int receive(unsigned slot, const Contact *reports, int size) {
     if (size < 0 || size > 16 || (!reports && size)) return 0;
     float xy[8] = {0};
     int count = size;
@@ -78,17 +78,14 @@ static int receive(CFTypeRef ref, const Contact *reports, int size, double times
 
     // Ordinary typing, pointing and two-finger scrolling never wake the app's main thread.
     VPFrameHandler handler = NULL;
-    unsigned slot;
     os_unfair_lock_lock(&gate);
     uint64_t generation = current;
-    for (slot = 0; slot < capacity; slot++) {
-        if (surfaces[slot].ref != ref) continue;
+    if (surfaces[slot].ref) {
         if (count >= 4 || surfaces[slot].previous >= 4 ||
             (surfaces[slot].previous == 3 && count < 3)) {
             handler = sink;
         }
         surfaces[slot].previous = count;
-        break;
     }
     os_unfair_lock_unlock(&gate);
     if (handler) {
@@ -98,6 +95,23 @@ static int receive(CFTypeRef ref, const Contact *reports, int size, double times
     return 0;
 }
 
+// Bind each registration to a slot. The driver's opaque first argument doesn't
+// have to be a pointer identical to the one returned by MTDeviceCreateList.
+#define SURFACE(n) \
+    static int surface##n(CFTypeRef device, const Contact *reports, int size, double time, int frame) { \
+        return receive(n, reports, size); \
+    }
+SURFACE(0) SURFACE(1) SURFACE(2) SURFACE(3)
+SURFACE(4) SURFACE(5) SURFACE(6) SURFACE(7)
+SURFACE(8) SURFACE(9) SURFACE(10) SURFACE(11)
+SURFACE(12) SURFACE(13) SURFACE(14) SURFACE(15)
+#undef SURFACE
+static const Report receivers[] = {
+    surface0, surface1, surface2, surface3, surface4, surface5, surface6, surface7,
+    surface8, surface9, surface10, surface11, surface12, surface13, surface14, surface15
+};
+_Static_assert(sizeof(receivers) / sizeof(*receivers) == capacity, "Missing trackpad callback");
+
 void VPStopTrackpads(void) {
     os_unfair_lock_lock(&gate);
     sink = NULL;
@@ -106,7 +120,7 @@ void VPStopTrackpads(void) {
     for (unsigned i = 0; i < capacity; i++) {
         CFTypeRef device = surfaces[i].ref;
         if (!device) continue;
-        driver.forget(device, receive);
+        driver.forget(device, receivers[i]);
         if (surfaces[i].started) driver.stop(device);
     }
     os_unfair_lock_lock(&gate);
@@ -127,10 +141,10 @@ int VPStartTrackpads(uint64_t generation, VPFrameHandler handler) {
         CFTypeRef device = CFArrayGetValueAtIndex(devices, i);
         if (!device) continue;
         const bool shared = driver.running(device);
-        driver.observe(device, receive);
+        driver.observe(device, receivers[attached]);
         const int status = shared ? 0 : driver.start(device, 0);
         if (status != 0 || !driver.running(device)) {
-            driver.forget(device, receive);
+            driver.forget(device, receivers[attached]);
             if (!shared && status == 0) driver.stop(device);
             continue;
         }

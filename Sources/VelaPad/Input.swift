@@ -5,7 +5,6 @@ struct ScrollState {
     var distance: CGFloat = 0
     var last: TimeInterval = 0
     var turned = false
-    var magnification: CGFloat = 0
 }
 
 final class PadWindow: NSPanel {
@@ -32,9 +31,6 @@ final class PadWindow: NSPanel {
             if pad.handleKey(event) { return }
         case .scrollWheel:
             pad.scrollWheel(with: event)
-            return
-        case .magnify:
-            pad.magnify(with: event)
             return
         case .swipe:
             pad.swipe(with: event)
@@ -78,15 +74,6 @@ extension LauncherView {
 
     override func swipe(with event: NSEvent) {
         if slide == nil && event.deltaX != 0 { turn(to: activePage + (event.deltaX < 0 ? 1 : -1)) }
-    }
-
-    override func magnify(with event: NSEvent) {
-        if event.phase == .began { scroll.magnification = 0 }
-        scroll.magnification += event.magnification
-        if scroll.magnification > 0.17 {
-            scroll.magnification = -10
-            if folderID == nil { close() } else { closeFolder() }
-        }
     }
 
     func handleKey(_ event: NSEvent) -> Bool {

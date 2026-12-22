@@ -28,8 +28,8 @@ import ServiceManagement
     private var sleeping = false
     private var inactiveSession = false
     private var screensAsleep = false
-    private var lastGesture = -Double.infinity
     private weak var gestureFeedback: NSTextField?
+    private var fallbackContact = false
     private var suspended: Bool { sleeping || inactiveSession || screensAsleep }
 
     private var shortcutIndex: Int { UserDefaults.standard.integer(forKey: "shortcut") }
@@ -123,8 +123,10 @@ import ServiceManagement
     private func configureGestures() {
         clearMonitors()
         pinch = Pinch()
+        fallbackContact = false
         guard gestures && !suspended else { return }
         let count = Trackpad.shared.start { [weak self] direction in self?.perform(direction) }
+        Trackpad.shared.onFourTouches = { [weak self] in self?.showContacts() }
         if count >= 0 {
             let check = Timer.scheduledTimer(withTimeInterval: 8, repeats: true) { [weak self] _ in
                 MainActor.assumeIsolated {
@@ -151,8 +153,19 @@ import ServiceManagement
         let points = event.allTouches().filter {
             $0.type == .indirect && $0.phase.isSubset(of: .touching)
         }.map(\.normalizedPosition)
+        if points.count < 3 { fallbackContact = false }
+        if points.count == 4 && !fallbackContact {
+            fallbackContact = true
+            showContacts()
+        }
         guard let direction = pinch.update(points, at: event.timestamp) else { return }
         perform(direction)
+    }
+
+    private func showContacts() {
+        guard let gestureFeedback else { return }
+        gestureFeedback.stringValue = tr("Four touches detected", "Обнаружено четыре касания")
+        gestureFeedback.textColor = .labelColor
     }
 
     func perform(_ direction: Pinch.Direction) {
@@ -166,14 +179,10 @@ import ServiceManagement
         }
         guard let owner, !suspended, !owner.pad.inDialog, owner.pad.drag.source == nil,
               NSEvent.pressedMouseButtons == 0 else { return }
-        let now = ProcessInfo.processInfo.systemUptime
-        guard now - lastGesture > 0.28 else { return }
         switch direction {
         case .inward where !owner.visible:
-            lastGesture = now
             owner.present()
         case .outward where owner.visible:
-            lastGesture = now
             owner.dismiss()
         default: break
         }

@@ -22,19 +22,20 @@ int main(void) {
         {.phase=4, .x=0.5f, .y=0.4f}, {.phase=4, .x=0.6f, .y=0.45f},
         {.phase=5, .x=0.6f, .y=0.2f}
     };
-    receive(sensor, data, 2, 0, 0);
+    receivers[0](sensor, data, 4, 0, 0);
+    receivers[1](sensor, data, 2, 0, 0);
     assert(!calls);
-    receive(sensor, data, 5, 0, 0);
+    receivers[1](NULL, data, 5, 0, 0);
     assert(seen == 4 && calls == 1);
     data[4].phase = 4;
-    receive(sensor, data, 5, 0, 0);
+    receivers[1](sensor, data, 5, 0, 0);
     assert(seen == 5 && calls == 2);
-    receive(sensor, NULL, 0, 0, 0);
+    receivers[1](sensor, NULL, 0, 0, 0);
     assert(seen == 0 && calls == 3);
     data[1].x = NAN;
-    receive(sensor, data, 4, 0, 0);
-    receive(sensor, NULL, 4, 0, 0);
-    receive(sensor, data, 30, 0, 0);
+    receivers[1](sensor, data, 4, 0, 0);
+    receivers[1](sensor, NULL, 4, 0, 0);
+    receivers[1](sensor, data, 30, 0, 0);
     assert(calls == 3);
     puts("PASS · trackpad report parsing and filtering");
 }
