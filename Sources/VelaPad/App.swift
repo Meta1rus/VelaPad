@@ -153,7 +153,7 @@ import PadCore
     }
 
     func present() {
-        guard ready, !pad.inDialog else { return }
+        guard ready, !pad.inDialog, pad.drag.source == nil else { return }
         presentation &+= 1
         let resume = window.isVisible && !visible
         visible = true

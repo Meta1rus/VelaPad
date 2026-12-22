@@ -4,6 +4,56 @@ import PadCore
 
 // Run without activating the window, touching the user's layout or opening any application.
 @MainActor enum SmokeCheck {
+    static func checkDockDrag(_ view: LauncherView) {
+        let window = view.window!
+        let original = view.layoutState
+        let safe = view.safe
+        let priorAlpha = window.alphaValue
+        let app = view.apps.values.first!
+        let proxy = NSImageView(frame: NSRect(x: 0, y: 0, width: 96, height: 96))
+        proxy.image = view.cache.image(app)
+        precondition(view.applicationDragItem(for: "folder", proxy: proxy) == nil)
+        let item = view.applicationDragItem(for: app.id, proxy: proxy)!
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        precondition(board.writeObjects([item.item as! NSPasteboardWriting]))
+        let urls = board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]
+        precondition(urls?.first?.path == app.url.path)
+        let size = view.bounds
+        for inset: CGFloat in [0, 76] {
+            for edge: DockEdge in [.left, .right, .bottom] {
+                view.safe = NSEdgeInsets(top: 28, left: edge == .left ? inset : 0,
+                                         bottom: edge == .bottom ? inset : 8, right: edge == .right ? inset : 0)
+                if inset > 0 { precondition(DockEdge.current(view.safe) == edge) }
+                view.drag = DragState(source: app.id, initialPage: original.page, dockEdge: edge)
+                let area = edge.gridArea(size, safe: view.safe)
+                precondition(!view.nearDock(NSPoint(x: area.midX, y: area.midY)))
+                let approach = NSPoint(x: edge == .left ? inset + 5 : edge == .right ? size.width - inset - 5 : area.midX,
+                                       y: edge == .bottom ? size.height - inset - 5 : area.midY)
+                precondition(view.nearDock(approach))
+                view.revealDock(true)
+                precondition(window.ignoresMouseEvents && window.alphaValue < 0.1)
+                view.revealDock(false)
+                precondition(!window.ignoresMouseEvents && window.alphaValue == priorAlpha)
+                view.revealDock(true)
+                view.finishSystemDrag(inset == 0 ? [] : .link)
+                precondition(view.drag.source == nil && !window.ignoresMouseEvents && window.alphaValue == priorAlpha)
+                precondition(view.layoutState == original)
+            }
+        }
+        view.safe = safe
+        view.rebuild()
+        // The last event of a very fast drag may be mouse-up at the Dock,
+        // without an intervening drag event to start a native session.
+        view.drag = DragState(source: app.id, initialPage: original.page, proxy: proxy)
+        let release = NSEvent.mouseEvent(with: .leftMouseUp, location: NSPoint(x: size.midX, y: 1),
+            modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil,
+            eventNumber: 1, clickCount: 1, pressure: 0)!
+        view.finishLocalDrag(release)
+        precondition(view.layoutState == original && view.drag.source == nil)
+        print("PASS · Dock app file URL · all edges · auto-hide · return, cancel and link keep the layout")
+    }
+
     // Send only to our own Carbon target. Never synthesize keystrokes in another app.
     static func f4Window(_ app: App) {
         app.activation.installKeyHandler()
@@ -80,6 +130,7 @@ import PadCore
         precondition(view.cells.count == board.pages.first?.count)
         try snapshot(view, to: export, name: "grid")
         try checkGridOptions(view)
+        checkDockDrag(view)
         if let app = apps.first {
             let original = view.layoutState
             view.setHidden([app.id])

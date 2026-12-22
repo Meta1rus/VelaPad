@@ -1,6 +1,33 @@
 import AppKit
 import PadCore
 
+// Coordinates in the flipped launcher view. Allow a short approach to the
+// system Dock even when auto-hide leaves no inset in NSScreen.visibleFrame.
+enum DockEdge: String {
+    case left, right, bottom
+
+    static func current(_ safe: NSEdgeInsets) -> DockEdge {
+        if safe.left > 4 { return .left }
+        if safe.right > 4 { return .right }
+        if safe.bottom > 8 { return .bottom }
+        let value = CFPreferencesCopyAppValue("orientation" as CFString, "com.apple.dock" as CFString)
+        return (value as? String).flatMap(DockEdge.init(rawValue:)) ?? .bottom
+    }
+
+    func gridArea(_ bounds: NSRect, safe: NSEdgeInsets) -> NSRect {
+        var area = bounds
+        let lead: CGFloat = 16
+        switch self {
+        case .left:
+            area.origin.x += safe.left + lead
+            area.size.width -= safe.left + lead
+        case .right: area.size.width -= safe.right + lead
+        case .bottom: area.size.height -= safe.bottom + lead
+        }
+        return area
+    }
+}
+
 struct DragState {
     var source: String?
     var edge = 0
@@ -17,6 +44,8 @@ struct DragState {
     var accepted = false
     var proxy: NSImageView?
     var pickup = NSPoint.zero
+    var dockEdge: DockEdge = .bottom
+    var windowState: (alpha: CGFloat, ignoresMouse: Bool)?
 }
 
 extension LauncherView: NSDraggingSource {
@@ -38,6 +67,7 @@ extension LauncherView: NSDraggingSource {
         addSubview(proxy)
         drag = DragState(source: cell.tile.id, initialPage: layoutState.page,
                          initialFolder: folderID, initialFolderPage: folderPage, proxy: proxy)
+        drag.dockEdge = .current(safe)
         drag.pickup = NSPoint(x: frame.width / 2, y: frame.height / 2)
         cell.alphaValue = 0.22
         if !searching && folderID == nil { rebuild() }
@@ -50,17 +80,13 @@ extension LauncherView: NSDraggingSource {
         guard let id = drag.source, let proxy = drag.proxy else { return }
         let point = convert(event.locationInWindow, from: nil)
         proxy.setFrameOrigin(NSPoint(x: point.x - drag.pickup.x, y: point.y - drag.pickup.y))
-        // Hand real application URLs to the system when crossing toward the Dock.
-        let dock = point.y >= bounds.maxY - max(4, safe.bottom) ||
-            (safe.left > 4 && point.x <= safe.left) ||
-            (safe.right > 4 && point.x >= bounds.maxX - safe.right)
-        if let app = apps[id], (dock || searching), event.type == .leftMouseDragged {
+        if (nearDock(point) || searching), event.type == .leftMouseDragged,
+           let item = applicationDragItem(for: id, proxy: proxy) {
             endTracking()
-            let item = NSDraggingItem(pasteboardWriter: app.url as NSURL)
-            item.setDraggingFrame(proxy.frame, contents: proxy.image)
             proxy.removeFromSuperview()
             drag.proxy = nil
-            _ = beginDraggingSession(with: [item], event: event, source: self)
+            let session = beginDraggingSession(with: [item], event: event, source: self)
+            session.animatesToStartingPositionsOnCancelOrFail = false
             return
         }
         updateDrop(at: point, id: id)
@@ -69,7 +95,8 @@ extension LauncherView: NSDraggingSource {
     func finishLocalDrag(_ event: NSEvent?) {
         guard let id = drag.source, let proxy = drag.proxy else { return }
         proxy.removeFromSuperview()
-        if let event, !searching, bounds.contains(convert(event.locationInWindow, from: nil)) {
+        if let event, !searching, bounds.contains(convert(event.locationInWindow, from: nil)),
+           !nearDock(convert(event.locationInWindow, from: nil)) {
             trackLocalDrag(event)
             endTracking()
             commitDrop(id)
@@ -80,6 +107,47 @@ extension LauncherView: NSDraggingSource {
         drag = DragState()
         rebuild()
         persist()
+    }
+
+    func applicationDragItem(for id: String, proxy: NSImageView) -> NSDraggingItem? {
+        guard let app = apps[id], app.url.isFileURL, transfers[id] == nil else { return nil }
+        let item = NSDraggingItem(pasteboardWriter: app.url as NSURL)
+        item.setDraggingFrame(proxy.frame, contents: proxy.image)
+        return item
+    }
+
+    func nearDock(_ point: NSPoint) -> Bool {
+        let area = drag.dockEdge.gridArea(bounds, safe: safe)
+        switch drag.dockEdge {
+        case .bottom: return point.y >= area.maxY
+        case .left: return point.x <= area.minX
+        case .right: return point.x >= area.maxX
+        }
+    }
+
+    // Keep the source alive for AppKit while letting the Dock receive the file URL.
+    // Returning to the grid restores normal hit testing and internal reordering.
+    func revealDock(_ reveal: Bool) {
+        guard let window else { return }
+        if reveal && drag.windowState == nil {
+            endTracking()
+            drag.windowState = (window.alphaValue, window.ignoresMouseEvents)
+            window.ignoresMouseEvents = true
+            window.alphaValue = 0.01
+        } else if !reveal, let saved = drag.windowState {
+            window.alphaValue = saved.alpha
+            window.ignoresMouseEvents = saved.ignoresMouse
+            drag.windowState = nil
+        }
+    }
+
+    func draggingSession(_ session: NSDraggingSession, willBeginAt screenPoint: NSPoint) {
+        draggingSession(session, movedTo: screenPoint)
+    }
+
+    func draggingSession(_ session: NSDraggingSession, movedTo screenPoint: NSPoint) {
+        guard let window, drag.source != nil else { return }
+        revealDock(nearDock(convert(window.convertPoint(fromScreen: screenPoint), from: nil)))
     }
 
     func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext)
@@ -93,8 +161,15 @@ extension LauncherView: NSDraggingSource {
 
     func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint,
                          operation: NSDragOperation) {
+        finishSystemDrag(operation)
+    }
+
+    func finishSystemDrag(_ operation: NSDragOperation) {
+        let sentToDock = drag.windowState != nil && !operation.isEmpty && !drag.accepted
         endTracking()
         if !drag.accepted { restoreDragOrigin() }
+        if sentToDock { close() }
+        revealDock(false)
         drag = DragState()
         rebuild()
         persist()
@@ -162,8 +237,9 @@ extension LauncherView: NSDraggingSource {
             return sender.draggingPasteboard.canReadObject(forClasses: [NSURL.self],
                 options: [.urlReadingFileURLsOnly: true]) ? .copy : []
         }
-        guard !searching else { return [] }
-        updateDrop(at: convert(sender.draggingLocation, from: nil), id: id)
+        let point = convert(sender.draggingLocation, from: nil)
+        guard !searching, !nearDock(point), drag.windowState == nil else { return [] }
+        updateDrop(at: point, id: id)
         return .move
     }
 
@@ -174,7 +250,7 @@ extension LauncherView: NSDraggingSource {
         if drag.outsideFolder {
             scheduleEdge(2)
         } else {
-            let limits = folderID == nil ? bounds : panel.frame
+            let limits = folderID == nil ? drag.dockEdge.gridArea(bounds, safe: safe) : panel.frame
             scheduleEdge(point.x < limits.minX + 34 ? -1 : point.x > limits.maxX - 34 ? 1 : 0)
         }
 
@@ -218,8 +294,7 @@ extension LauncherView: NSDraggingSource {
             addApps(valid)
             return !valid.isEmpty
         }
-        guard !searching else { return false }
-        _ = draggingUpdated(sender)
+        guard draggingUpdated(sender) == .move else { return false }
         endTracking()
         drag.accepted = true
         commitDrop(id)
