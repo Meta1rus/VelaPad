@@ -92,6 +92,8 @@ enum Catalog {
 
     // Familiar first page on a clean installation. User order always wins on subsequent scans.
     static func update(_ board: inout Board, using apps: [Application]) {
+        board.linkLegacyFolder(Board.otherID, names: ["Other", "Другие"])
+        board.linkLegacyFolder(Board.gamesID, names: ["Games", "Игры"])
         let first = ["Safari", "Mail", "Contacts", "Calendar", "Reminders", "Notes", "FaceTime",
                      "Messages", "Maps", "FindMy", "Photo Booth", "Photos", "Preview", "Music",
                      "Podcasts", "TV", "VoiceMemos", "News", "Stocks", "Books", "App Store",

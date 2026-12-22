@@ -3,6 +3,22 @@ import SQLite3
 import Testing
 @testable import PadCore
 
+@Test func keepOneSystemFolderWhenRestoringACustomizedGrid() {
+    let old = Tile(folder: "Другие", children: ["a", "b", "c"], id: "folder:legacy:8")
+    let current = Tile(folder: "Другие", children: ["d", "e"], id: Board.otherID)
+    var board = Board(restoring: [[Tile("x"), old], [current, Tile("y")]])
+    board.linkLegacyFolder(Board.otherID, names: ["Other", "Другие"])
+    let linked = board
+    board.linkLegacyFolder(Board.otherID, names: ["Other", "Другие"])
+    #expect(board == linked)
+    #expect(board.pages.map { $0.map(\.id) } == [["x", Board.otherID], ["y"]])
+    #expect(board.tile(Board.otherID)?.children == ["a", "b", "c", "d", "e"])
+    let renamed = Tile(folder: "My tools", children: ["z"], id: Board.otherID)
+    var manual = Board(restoring: [[old, renamed]])
+    manual.linkLegacyFolder(Board.otherID, names: ["Другие"])
+    #expect(manual.tiles == [old, renamed])
+}
+
 private func withOldGrid(_ body: (URL) throws -> Void) throws {
     let url = FileManager.default.temporaryDirectory.appendingPathComponent("VelaPad fixture \(UUID()).db")
     defer { try? FileManager.default.removeItem(at: url) }

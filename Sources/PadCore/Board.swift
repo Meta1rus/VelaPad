@@ -81,6 +81,31 @@ package struct Board: Codable, Equatable {
         }
     }
 
+    /// Restore the link to a named system folder even when recently installed
+    /// utilities or games are a minority of that folder's original contents.
+    package mutating func linkLegacyFolder(_ group: String, names: [String]) {
+        guard group == Self.otherID || group == Self.gamesID else { return }
+        func matches(_ item: Tile) -> Bool {
+            guard let title = item.title else { return false }
+            return names.contains { title.localizedCaseInsensitiveCompare($0) == .orderedSame }
+        }
+        let candidates = tiles.filter { $0.id.hasPrefix("folder:legacy:") && matches($0) }
+        guard candidates.count == 1, let old = candidates.first, let (p, i) = position(old.id) else { return }
+        var children = old.children
+        if let existing = tile(group) {
+            guard existing.id == group, matches(existing) else { return }
+            children += existing.children.filter { !old.children.contains($0) }
+        }
+        pages[p][i] = Tile(folder: old.title!, children: children, id: group)
+        // The adopted folder keeps its original position, even on a later page.
+        for page in pages.indices {
+            for slot in pages[page].indices.reversed() where pages[page][slot].id == group {
+                if page != p || slot != i { pages[page].remove(at: slot) }
+            }
+        }
+        tidy()
+    }
+
     private mutating func append(_ tile: Tile) {
         if pages.isEmpty || pages.last!.count == Self.capacity { pages.append([]) }
         pages[pages.count - 1].append(tile)

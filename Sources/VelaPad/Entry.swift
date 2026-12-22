@@ -8,7 +8,7 @@ struct VelaPad {
                 let apps = Catalog.scan()
                 let (grid, board) = try Catalog.legacyLayout(for: apps)
                 precondition(board.allIDs.count == apps.count && Set(board.allIDs) == Set(apps.map(\.id)))
-                print("PASS · matched \(grid.matched) · missing \(grid.missing) · added \(apps.count - grid.matched) · old pages \(grid.board.pages.count) · old folders \(grid.folders) · final pages \(board.pages.count)")
+                print("PASS · matched \(grid.matched) · missing \(grid.missing) · added \(apps.count - grid.matched) · old pages \(grid.board.pages.count) · old folders \(grid.folders) · final pages \(board.pages.count) · final folders \(board.tiles.filter(\.isFolder).count)")
             } catch {
                 print("Legacy grid unavailable · \(error)")
                 exit(1)
