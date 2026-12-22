@@ -1,0 +1,131 @@
+import Foundation
+import PadCore
+
+func tr(_ english: String, _ russian: String) -> String {
+    Locale.preferredLanguages.first?.hasPrefix("ru") == true ? russian : english
+}
+
+struct Application: Equatable {
+    let id: String
+    let url: URL
+    let name: String
+    let aliases: [String]
+    let category: String
+    let store: Bool
+
+    var indexEntry: IndexEntry { IndexEntry(id: id, name: name, aliases: aliases) }
+
+    var group: (id: String, name: String)? {
+        if store, category == "public.app-category.games" || category.hasSuffix("-games") {
+            return (Board.gamesID, tr("Games", "Игры"))
+        }
+        if url.path.hasPrefix("/System/Applications/Utilities/") ||
+            url.path.hasPrefix("/System/Library/CoreServices/Applications/") {
+            return (Board.otherID, tr("Other", "Другие"))
+        }
+        return nil
+    }
+
+    // Only direct, non-linked App Store installs are eligible for the close button.
+    var canTrash: Bool {
+        let parent = url.deletingLastPathComponent().standardizedFileURL
+        return store && Catalog.installRoots.contains(where: { $0.path == parent.path })
+            && url.resolvingSymlinksInPath().path == url.standardizedFileURL.path
+            && FileManager.default.isDeletableFile(atPath: url.path)
+    }
+}
+
+enum Catalog {
+    static let installRoots = [URL(fileURLWithPath: "/Applications", isDirectory: true),
+                               FileManager.default.homeDirectoryForCurrentUser
+                                .appendingPathComponent("Applications", isDirectory: true)]
+    static let roots = installRoots + ["/System/Applications", "/System/Library/CoreServices/Applications"]
+        .map { URL(fileURLWithPath: $0, isDirectory: true) }
+
+    static func read(_ url: URL) -> Application? {
+        guard url.isFileURL, url.pathExtension.lowercased() == "app",
+              let bundle = Bundle(url: url), let info = bundle.infoDictionary,
+              let executable = bundle.executableURL,
+              FileManager.default.isExecutableFile(atPath: executable.path),
+              (info["LSBackgroundOnly"] as? NSNumber)?.boolValue != true else { return nil }
+
+        let id = bundle.bundleIdentifier.flatMap { $0.isEmpty ? nil : $0 } ?? "path:" + url.path
+        guard id != "io.github.Meta1rus.VelaPad",
+              id != Bundle.main.bundleIdentifier,
+              !id.hasPrefix("folder:") else { return nil }
+        let base = url.deletingPathExtension().lastPathComponent
+        var name = FileManager.default.displayName(atPath: url.path)
+        if name.lowercased().hasSuffix(".app") { name.removeLast(4) }
+        let aliases = [base, info["CFBundleName"] as? String, info["CFBundleDisplayName"] as? String]
+            .compactMap { $0 }.filter { !$0.isEmpty && $0 != name }
+        let receipt = url.appendingPathComponent("Contents/_MASReceipt/receipt")
+        return Application(id: id, url: url, name: name.isEmpty ? base : name, aliases: aliases,
+                           category: info["LSApplicationCategoryType"] as? String ?? "",
+                           store: FileManager.default.fileExists(atPath: receipt.path))
+    }
+
+    static func scan(extras: [URL] = []) -> [Application] {
+        var unique: [String: Application] = [:]
+        func visit(_ url: URL) {
+            guard let item = read(url), unique[item.id] == nil else { return }
+            unique[item.id] = item
+        }
+        for root in roots {
+            guard let files = FileManager.default.enumerator(at: root,
+                includingPropertiesForKeys: [.isDirectoryKey, .isPackageKey],
+                options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { continue }
+            for case let url as URL in files {
+                if url.pathExtension.lowercased() == "app" {
+                    files.skipDescendants()
+                    visit(url)
+                } else if files.level >= 6 {
+                    files.skipDescendants()
+                }
+            }
+        }
+        extras.forEach(visit)
+        return unique.values.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    // Familiar first page on a clean installation. User order always wins on subsequent scans.
+    static func update(_ board: inout Board, using apps: [Application]) {
+        let first = ["Safari", "Mail", "Contacts", "Calendar", "Reminders", "Notes", "FaceTime",
+                     "Messages", "Maps", "FindMy", "Photo Booth", "Photos", "Preview", "Music",
+                     "Podcasts", "TV", "VoiceMemos", "News", "Stocks", "Books", "App Store",
+                     "System Settings", "Freeform", "Calculator", "Dictionary", "Shortcuts",
+                     "Home", "Clock", "Weather", "Passwords", "TextEdit", "QuickTime Player"]
+        let priority = Dictionary(uniqueKeysWithValues: first.enumerated().map { ($1, $0) })
+        func rank(_ app: Application) -> Int {
+            let path = app.url.resolvingSymlinksInPath().path
+            if !path.hasPrefix("/System/") { return first.count + 3 }
+            if app.group != nil { return first.count }
+            return priority[app.url.deletingPathExtension().lastPathComponent] ?? first.count + 1
+        }
+        let ordered = apps.map { (rank($0), $0) }.sorted { $0.0 < $1.0 }.map { $0.1.id }
+        let groups = Dictionary(uniqueKeysWithValues: apps.compactMap { app in app.group.map { (app.id, $0) } })
+        board.reconcile(ordered, groups: groups)
+    }
+}
+
+struct SavedLayout: Codable, Equatable {
+    var board = Board()
+    var extras: [URL] = []
+    var page = 0
+
+    static var location: URL {
+        URL.applicationSupportDirectory.appending(path: "VelaPad/Layout.json")
+    }
+
+    static func read(at url: URL = location) throws -> SavedLayout {
+        guard FileManager.default.fileExists(atPath: url.path) else { return SavedLayout() }
+        return try JSONDecoder().decode(SavedLayout.self, from: Data(contentsOf: url))
+    }
+
+    func write(at url: URL = location) throws {
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
+                                                withIntermediateDirectories: true)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        try encoder.encode(self).write(to: url, options: .atomic)
+    }
+}

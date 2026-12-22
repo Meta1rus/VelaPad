@@ -1,0 +1,157 @@
+import Foundation
+
+package struct Tile: Codable, Equatable, Identifiable {
+    package let id: String
+    package var title: String?
+    package var children: [String]
+    package var isFolder: Bool { title != nil }
+    package var appIDs: [String] { isFolder ? children : [id] }
+
+    package init(_ id: String) {
+        self.id = id
+        children = []
+    }
+
+    package init(folder title: String, children: [String], id: String = "folder:" + UUID().uuidString) {
+        self.id = id
+        self.title = title
+        self.children = children
+    }
+}
+
+package struct Board: Codable, Equatable {
+    package static let columns = 7
+    package static let rows = 5
+    package static let capacity = columns * rows
+    package static let gamesID = "folder:games"
+    package static let otherID = "folder:other"
+    package private(set) var pages: [[Tile]] = []
+    package var tiles: [Tile] { pages.flatMap { $0 } }
+    package var allIDs: [String] { tiles.flatMap(\.appIDs) }
+
+    package init() {}
+
+    package func position(_ id: String) -> (page: Int, index: Int)? {
+        for (page, items) in pages.enumerated() {
+            if let index = items.firstIndex(where: { $0.id == id || $0.children.contains(id) }) {
+                return (page, index)
+            }
+        }
+        return nil
+    }
+
+    package func tile(_ id: String) -> Tile? {
+        guard let (p, i) = position(id) else { return nil }
+        return pages[p][i]
+    }
+
+    // Keep explicit page breaks. Installing an app must not reshuffle earlier pages.
+    package mutating func reconcile(_ ids: [String], groups: [String: (id: String, name: String)] = [:]) {
+        let installed = Set(ids)
+        var seen = Set<String>()
+        var folders = Set<String>()
+        for page in pages.indices {
+            pages[page] = pages[page].compactMap { item in
+                var item = item
+                if item.isFolder {
+                    guard !installed.contains(item.id), folders.insert(item.id).inserted else { return nil }
+                    item.children = item.children.filter { installed.contains($0) && seen.insert($0).inserted }
+                    return item.children.isEmpty ? nil : item
+                }
+                guard installed.contains(item.id), seen.insert(item.id).inserted else { return nil }
+                return Tile(item.id)
+            }
+        }
+        tidy()
+        for id in ids where seen.insert(id).inserted {
+            if let group = groups[id] {
+                if let (p, i) = position(group.id) {
+                    pages[p][i].children.append(id)
+                } else {
+                    append(Tile(folder: group.name, children: [id], id: group.id))
+                }
+            } else {
+                append(Tile(id))
+            }
+        }
+    }
+
+    private mutating func append(_ tile: Tile) {
+        if pages.isEmpty || pages.last!.count == Self.capacity { pages.append([]) }
+        pages[pages.count - 1].append(tile)
+    }
+
+    private mutating func tidy() {
+        pages.removeAll(where: \.isEmpty)
+        var p = 0
+        while p < pages.count {
+            if pages[p].count > Self.capacity {
+                let overflow = Array(pages[p].dropFirst(Self.capacity))
+                pages[p].removeLast(overflow.count)
+                if p + 1 == pages.count { pages.append([]) }
+                pages[p + 1].insert(contentsOf: overflow, at: 0)
+            }
+            p += 1
+        }
+    }
+
+    // Empty source pages survive until insertion so destination indices remain valid.
+    private mutating func extract(_ id: String) -> Tile? {
+        guard let (p, i) = position(id) else { return nil }
+        if pages[p][i].id == id { return pages[p].remove(at: i) }
+        pages[p][i].children.removeAll { $0 == id }
+        if pages[p][i].children.isEmpty { pages[p].remove(at: i) }
+        return Tile(id)
+    }
+
+    // 'slot' is a gap in the page before extraction, including the gap after the last tile.
+    package mutating func move(_ id: String, page: Int, slot: Int) {
+        guard (0...pages.count).contains(page), let (p, i) = position(id) else { return }
+        let count = pages[p].count
+        guard let item = extract(id) else { return }
+        if page == pages.count { pages.append([]) }
+        let shift = p == page && i < slot && pages[p].count < count
+        let destination = min(pages[page].count, max(0, slot - (shift ? 1 : 0)))
+        pages[page].insert(item, at: destination)
+        tidy()
+    }
+
+    @discardableResult
+    package mutating func group(_ id: String, onto target: String, title: String) -> String? {
+        guard id != target, let source = tile(id), source.id != id || !source.isFolder,
+              let dest = tile(target), dest.id == target, !dest.children.contains(id),
+              extract(id) != nil, let (p, i) = position(target) else { return nil }
+        if dest.isFolder {
+            pages[p][i].children.append(id)
+        } else {
+            pages[p][i] = Tile(folder: title, children: [target, id])
+        }
+        let result = pages[p][i].id
+        tidy()
+        return result
+    }
+
+    package mutating func reorder(_ id: String, inFolder folder: String, slot: Int) {
+        guard let (p, i) = position(folder), pages[p][i].id == folder,
+              let old = pages[p][i].children.firstIndex(of: id) else { return }
+        var members = pages[p][i].children
+        members.remove(at: old)
+        members.insert(id, at: min(members.count, max(0, slot - (old < slot ? 1 : 0))))
+        pages[p][i].children = members
+    }
+
+    package mutating func rename(_ folder: String, to title: String) {
+        let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, let (p, i) = position(folder), pages[p][i].id == folder,
+              pages[p][i].isFolder else { return }
+        pages[p][i].title = String(name.prefix(80))
+    }
+
+    package mutating func dissolve(_ folder: String) {
+        guard let (p, i) = position(folder), pages[p][i].id == folder,
+              pages[p][i].isFolder else { return }
+        let children = pages[p].remove(at: i).children.map(Tile.init)
+        pages[p].insert(contentsOf: children, at: i)
+        tidy()
+    }
+}
