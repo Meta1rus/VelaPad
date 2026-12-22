@@ -7,8 +7,9 @@ class Plane: NSView {
 
 final class PageDot: NSButton {
     var active = false
+    var more = false
     override func draw(_ dirtyRect: NSRect) {
-        let size: CGFloat = active ? 8 : 7
+        let size: CGFloat = active ? 8 : more ? 4 : 7
         NSColor.white.withAlphaComponent(active ? 1 : 0.42).setFill()
         NSBezierPath(ovalIn: NSRect(x: bounds.midX - size / 2, y: bounds.midY - size / 2,
                                     width: size, height: size)).fill()
@@ -51,7 +52,7 @@ final class LauncherView: Plane, NSSearchFieldDelegate {
     let search = NSSearchField()
     let titleField = NSTextField()
     let shade = Backdrop()
-    private let dots = Plane()
+    let dots = Plane()
     private let message = NSTextField(labelWithString: "")
     var grid = NSRect.zero
     // The grid determines slot positions. Only the screen (or an open folder)
@@ -562,33 +563,46 @@ final class LauncherView: Plane, NSSearchFieldDelegate {
                 message.stringValue = tr("All apps are hidden. Open Settings (⌘,).", "Все приложения скрыты. Откройте настройки (⌘,).")
             } else { message.stringValue = tr("Looking for apps…", "Поиск приложений…") }
         }
-        for dot in dots.subviews.dropFirst(pageCount) where !dot.isHidden { dot.isHidden = true }
-        let step = min(22.0, grid.width / CGFloat(pageCount))
+        updatePageDots()
+    }
+
+    // A one-icon page can produce hundreds of pages. Keep the buttons usable
+    // and slide the range of page numbers under a fixed row of indicators.
+    private func updatePageDots() {
+        let step: CGFloat = 22
+        let width = folderID == nil ? bounds.width : panel.frame.width - 16
+        let count = min(pageCount, max(3, min(11, Int(width / step))))
+        let start = min(max(0, activePage - count / 2), pageCount - count)
+        for dot in dots.subviews.dropFirst(count) where !dot.isHidden { dot.isHidden = true }
         let y = folderID == nil ? min(grid.maxY + 8, bounds.height - safe.bottom - 27) : grid.maxY + 7
-        dots.frame = NSRect(x: grid.midX - step * CGFloat(pageCount) / 2, y: y,
-                            width: step * CGFloat(pageCount), height: 30)
-        for i in 0..<pageCount {
+        dots.frame = NSRect(x: grid.midX - step * CGFloat(count) / 2, y: y,
+                            width: step * CGFloat(count), height: 30)
+        for i in 0..<count {
+            let page = start + i
             let frame = NSRect(x: CGFloat(i) * step, y: 0, width: step, height: 30)
-            if dots.subviews.indices.contains(i), let dot = dots.subviews[i] as? PageDot {
+            let dot: PageDot
+            if dots.subviews.indices.contains(i), let existing = dots.subviews[i] as? PageDot {
+                dot = existing
                 if dot.isHidden { dot.isHidden = false }
-                if dot.frame != frame { dot.frame = frame }
-                if dot.active != (i == activePage) {
-                    dot.active = i == activePage
-                    dot.setAccessibilityValue(dot.active ? 1 : 0)
-                    dot.needsDisplay = true
-                }
-                continue
+            } else {
+                dot = PageDot(frame: frame)
+                dot.tag = -1
+                dot.target = self
+                dot.action = #selector(clickedPage(_:))
+                dot.title = ""
+                dot.isBordered = false
+                dots.addSubview(dot)
             }
-            let dot = PageDot(frame: frame)
-            dot.active = activePage == i
-            dot.tag = i
-            dot.target = self
-            dot.action = #selector(clickedPage(_:))
-            dot.title = ""
-            dot.isBordered = false
-            dot.setAccessibilityLabel(tr("Page ", "Страница ") + String(i + 1))
+            let more = (i == 0 && start > 0) || (i == count - 1 && page < pageCount - 1)
+            guard dot.tag != page || dot.active != (activePage == page) || dot.more != more else { continue }
+            dot.tag = page
+            dot.active = activePage == page
+            dot.more = more
+            let title = tr("Page ", "Страница ") + String(page + 1)
+            dot.setAccessibilityLabel(title)
+            dot.toolTip = title
             dot.setAccessibilityValue(dot.active ? 1 : 0)
-            dots.addSubview(dot)
+            dot.needsDisplay = true
         }
     }
 

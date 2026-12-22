@@ -375,7 +375,13 @@ import PadCore
             precondition(view.layoutState.board.tiles == initial.board.tiles)
             precondition(view.columns == size.columns && view.rows == size.rows)
             for cell in view.cells { precondition(view.viewport.bounds.contains(cell.frame)) }
-            if view.pageCount > 1 { view.turn(to: 1); precondition(view.activePage == 1) }
+            for page in [0, view.pageCount / 2, view.pageCount - 1] {
+                view.turn(to: page)
+                let dots = view.dots.subviews.compactMap { $0 as? PageDot }.filter { !$0.isHidden }
+                precondition(view.activePage == page && dots.count <= 11)
+                precondition(dots.filter(\.active).map(\.tag) == [page])
+                precondition(dots.allSatisfy { $0.frame.width >= 22 && view.dots.bounds.contains($0.frame) })
+            }
             view.search.stringValue = "a"
             view.searchChanged()
             precondition(view.cells.count <= size.capacity)
