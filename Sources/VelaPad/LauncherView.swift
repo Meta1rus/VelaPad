@@ -343,6 +343,7 @@ final class LauncherView: Plane, NSSearchFieldDelegate {
             fade.toValue = 1
             let group = CAAnimationGroup()
             group.animations = [grow, move, fade]
+            group.preferredFrameRateRange = motionRate
             group.duration = 0.21
             group.timingFunction = CAMediaTimingFunction(name: .easeOut)
             layer.add(group, forKey: "folderOpen")
@@ -479,6 +480,7 @@ final class LauncherView: Plane, NSSearchFieldDelegate {
             animation.type = transition == 0 ? .fade : .push
             animation.subtype = transition < 0 ? .fromLeft : .fromRight
             animation.duration = 0.2
+            animation.preferredFrameRateRange = motionRate
             animation.timingFunction = CAMediaTimingFunction(name: .easeOut)
             deck.layer?.add(animation, forKey: "page")
         }

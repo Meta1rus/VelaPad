@@ -77,7 +77,7 @@ extension SmokeCheck {
                     _ = frame { pad.followSwipe(delta: delta * 0.6, time: 0.1) }
                     print("horizontal clip inset=\(pad.viewport.frame.minX) pt")
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.65) {
-                        print("interrupted gesture centered=\(pad.slide == nil && pad.deck.frame == pad.viewport.bounds && pad.activePage == start)")
+                        print("interrupted gesture centered=\(pad.slide == nil && pad.pageOffset == 0 && pad.deck.frame == pad.viewport.bounds && pad.activePage == start)")
                         app.dismiss()
                         fflush(stdout)
                         exit(0)

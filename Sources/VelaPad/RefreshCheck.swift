@@ -74,7 +74,7 @@ import AppKit
         let t = elapsed / duration
         switch stages[stage] {
         case "swipe", "edit":
-            if stages[stage] == "edit" { pad.pinnedEdit = true }
+            if stages[stage] == "edit" && !pad.pinnedEdit { pad.pinnedEdit = true }
             let next: CGFloat = (pad.activePage + 1 < pad.pageCount ? -1 : 1) * 240 * (1 - cos(2 * .pi * t))
             pad.followSwipe(delta: next - position, time: now)
             position = next

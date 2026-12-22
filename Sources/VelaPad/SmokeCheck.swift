@@ -60,16 +60,16 @@ import PadCore
             view.prepare()
             precondition(view.cells[0] === first)
             view.followSwipe(delta: -260, time: 0.1)
-            precondition(view.activePage == 0 && view.deck.frame.minX < 0)
+            precondition(view.activePage == 0 && view.pageOffset < 0)
             let next = view.slide!.preview[0]
             precondition(next.superview === view.deck && next.alphaValue == 1)
-            let pixels = view.deck.frame.minX * window.backingScaleFactor
+            let pixels = view.pageOffset * window.backingScaleFactor
             precondition(abs(pixels.rounded() - pixels) < 0.001)
             precondition(next.frame.minX >= view.viewport.bounds.width)
-            precondition(view.viewport.convert(next.bounds, from: next).intersects(view.viewport.bounds))
+            precondition(next.frame.offsetBy(dx: view.pageOffset, dy: 0).intersects(view.viewport.bounds))
             view.followSwipe(delta: 380, time: 0.12)
             precondition(view.slide?.preview.isEmpty == true && next.alphaValue == 0)
-            precondition(view.deck.bounds == view.viewport.bounds && view.deck.frame.minX > 0)
+            precondition(view.deck.bounds == view.viewport.bounds && view.pageOffset > 0)
             view.finishSwipe(at: 0.15, cancelled: true)
             precondition(view.activePage == 0 && view.slide == nil && view.deck.frame.minX == 0)
             view.followSwipe(delta: -290, time: 1)
@@ -82,7 +82,7 @@ import PadCore
             let left = view.viewport.convert(first.bounds, from: first)
             let right = view.viewport.convert(next.bounds, from: next)
             precondition(abs((right.minX - left.minX) - view.viewport.bounds.width) < 0.5)
-            precondition(right.minX > view.frameForSlot(0).minX)
+            precondition(right.minX + view.pageOffset > view.frameForSlot(0).minX)
             view.finishSwipe(at: 1.3, cancelled: false)
             precondition(view.deck.frame == view.viewport.bounds && view.deck.bounds == view.viewport.bounds)
             precondition(view.activePage == 0 && view.slide == nil && next.alphaValue == 0)
@@ -247,11 +247,11 @@ import PadCore
                 view.followSwipe(delta: delta, time: 0)
                 guard let slide = view.slide else { preconditionFailure("Missing slide") }
                 for cell in view.cells + slide.preview {
-                    let icon = view.convert(cell.iconFrame, from: cell)
+                    let icon = view.convert(cell.iconFrame, from: cell).offsetBy(dx: view.pageOffset, dy: 0)
                     if view.bounds.contains(icon) { precondition(view.viewport.frame.contains(icon)) }
                 }
                 view.finishSwipe(at: 0.1, cancelled: true)
-                precondition(view.deck.frame == view.viewport.bounds && view.slide == nil)
+                precondition(view.deck.frame == view.viewport.bounds && view.pageOffset == 0 && view.slide == nil)
             }
             if w == 2056 {
                 try snapshot(view, to: export, name: "editing")
@@ -333,7 +333,8 @@ extension SmokeCheck {
             app.pad.followSwipe(delta: -310, time: 0.5)
             guard let preview = app.pad.slide?.preview.first,
                   preview.superview === app.pad.deck, preview.alphaValue == 1,
-                  !preview.visibleRect.isEmpty else { fail("preview clipped") }
+                  preview.frame.offsetBy(dx: app.pad.pageOffset, dy: 0).intersects(app.pad.viewport.bounds)
+            else { fail("preview clipped") }
             app.pad.finishSwipe(at: 0.55, cancelled: false)
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) {
                 guard app.pad.activePage == 1, app.pad.slide == nil,
@@ -341,7 +342,7 @@ extension SmokeCheck {
                 guard app.pad.cells.first === preview else { fail("preview was recreated") }
                 app.pad.followSwipe(delta: 310, time: 1.2)
                 guard app.pad.slide?.preview.first === first,
-                      app.pad.viewport.convert(preview.bounds, from: preview).minX > 0
+                      app.pad.pageOffset > 0
                 else { fail("reverse preview misplaced") }
                 app.pad.finishSwipe(at: 1.25, cancelled: false)
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) {
