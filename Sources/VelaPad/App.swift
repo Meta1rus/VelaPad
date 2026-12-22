@@ -2,6 +2,7 @@ import AppKit
 import PadCore
 
 @MainActor final class App: NSObject, NSApplicationDelegate {
+    let dockBadges = DockBadges()
     let installs = InstallMonitor()
     let activation = Activation()
     let pad = LauncherView(frame: .zero)
@@ -59,6 +60,7 @@ import PadCore
                 }
                 if self.pad.apps != Dictionary(uniqueKeysWithValues: scanned.map { ($0.id, $0) }) {
                     self.pad.apply(scanned)
+                    if self.visible { self.dockBadges.start(on: self.pad) }
                 }
             }
         }
@@ -106,6 +108,7 @@ import PadCore
         visible = true
         position()
         pad.prepare()
+        dockBadges.start(on: pad)
         rescan()
         NSApp.unhide(nil)
         NSApp.activate()
@@ -129,6 +132,7 @@ import PadCore
     func dismiss(deactivate: Bool = true) {
         guard visible else { return }
         visible = false
+        dockBadges.stop(on: pad)
         pad.finishRename()
         if pad.drag.source == nil { pad.persist() }
         window.orderOut(nil)

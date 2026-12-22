@@ -162,6 +162,15 @@ final class TileView: NSView {
         let size = max(11, min(14, rect.width * 0.145))
         (label as NSString).draw(in: text, withAttributes: [.foregroundColor: NSColor.white,
             .font: NSFont.systemFont(ofSize: size, weight: .medium), .paragraphStyle: style, .shadow: shadow])
+        if let badge = Badge.display(tile.appIDs.compactMap({ owner?.badges[$0] })) {
+            let font = NSFont.systemFont(ofSize: 13, weight: .semibold)
+            let width = max(22, (badge as NSString).size(withAttributes: [.font: font]).width + 12)
+            let bubble = NSRect(x: rect.maxX - width, y: rect.minY, width: width, height: 22)
+            NSColor.systemRed.setFill()
+            NSBezierPath(roundedRect: bubble, xRadius: 11, yRadius: 11).fill()
+            (badge as NSString).draw(in: bubble.offsetBy(dx: 0, dy: 3),
+                withAttributes: [.font: font, .foregroundColor: NSColor.white, .paragraphStyle: style])
+        }
         if let progress {
             let center = NSPoint(x: rect.midX, y: rect.midY)
             NSColor.black.withAlphaComponent(0.68).setFill()

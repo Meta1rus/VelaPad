@@ -133,7 +133,7 @@ import ServiceManagement
         dialog.messageText = tr("VelaPad Settings", "Настройки VelaPad")
         dialog.informativeText = tr("Use the Dock or a shortcut to show or hide your apps.",
                                    "Открывайте и закрывайте меню значком в Dock или с клавиатуры.")
-        let box = NSView(frame: NSRect(x: 0, y: 0, width: 364, height: 190))
+        let box = NSView(frame: NSRect(x: 0, y: 0, width: 364, height: 222))
         func popup(_ text: String, _ items: [String], _ index: Int, y: CGFloat) -> NSPopUpButton {
             let label = NSTextField(labelWithString: text)
             label.frame = NSRect(x: 0, y: y + 4, width: 175, height: 20)
@@ -145,6 +145,11 @@ import ServiceManagement
             box.addSubview(button)
             return button
         }
+        let badges = NSButton(checkboxWithTitle: tr("Dock badges (requires Accessibility)",
+            "Счётчики Dock (нужен Универсальный доступ)"), target: nil, action: nil)
+        badges.frame = NSRect(x: 0, y: 192, width: 364, height: 24)
+        badges.state = UserDefaults.standard.bool(forKey: "dockBadges") ? .on : .off
+        box.addSubview(badges)
         let key = popup(tr("Shortcut", "Клавиши"), Self.shortcuts.map(\.name), shortcutIndex, y: 158)
         let corner = popup(tr("Hot corner", "Активный угол"), Self.corners, cornerIndex, y: 123)
         let login = NSButton(checkboxWithTitle: tr("Open at login", "Запускать при входе"), target: nil, action: nil)
@@ -168,6 +173,8 @@ import ServiceManagement
         dialog.addButton(withTitle: tr("Save", "Сохранить"))
         dialog.addButton(withTitle: tr("Cancel", "Отменить"))
         guard dialog.runModal() == .alertFirstButtonReturn else { return }
+        UserDefaults.standard.set(badges.state == .on, forKey: "dockBadges")
+        if owner.visible { owner.dockBadges.start(on: owner.pad) }
         UserDefaults.standard.set(key.indexOfSelectedItem, forKey: "shortcut")
         UserDefaults.standard.set(corner.indexOfSelectedItem, forKey: "corner")
         UserDefaults.standard.set(gesture.state == .on, forKey: "pinch")

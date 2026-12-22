@@ -123,3 +123,11 @@ private let ids = (0..<77).map(String.init)
     _ = board.group("a", onto: "missing", title: "Missing")
     #expect(board == valid)
 }
+
+@Test func badgesLimitStatusAndSumFolderCounts() {
+    #expect(Badge.display([]) == nil)
+    #expect(Badge.display(["0"]) == nil)
+    #expect(Badge.display(["3", "7"]) == "10")
+    #expect(Badge.display(["unread"]) == "•")
+    #expect(Badge.display([String(Int.max), "12"]) == "999+")
+}

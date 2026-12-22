@@ -56,6 +56,12 @@ final class LauncherView: Plane, NSSearchFieldDelegate {
     var refresh: () -> Void = {}
     var showSettings: () -> Void = {}
     var pending: [String: Application] = [:]
+    var badges: [String: String] = [:] {
+        didSet {
+            guard badges != oldValue else { return }
+            for cell in cells { cell.needsDisplay = true }
+        }
+    }
     var transfers: [String: Progress] = [:]
     var drag = DragState()
     var scroll = ScrollState()
