@@ -31,6 +31,11 @@ package struct Board: Codable, Equatable {
 
     package init() {}
 
+    package init(restoring pages: [[Tile]]) {
+        self.pages = pages
+        reconcile(allIDs)
+    }
+
     package func position(_ id: String) -> (page: Int, index: Int)? {
         for (page, items) in pages.enumerated() {
             if let index = items.firstIndex(where: { $0.id == id || $0.children.contains(id) }) {

@@ -3,6 +3,18 @@ import AppKit
 @main
 struct VelaPad {
     @MainActor static func main() throws {
+        if CommandLine.arguments.contains("--check-legacy") {
+            do {
+                let apps = Catalog.scan()
+                let (grid, board) = try Catalog.legacyLayout(for: apps)
+                precondition(board.allIDs.count == apps.count && Set(board.allIDs) == Set(apps.map(\.id)))
+                print("PASS · matched \(grid.matched) · missing \(grid.missing) · added \(apps.count - grid.matched) · old pages \(grid.board.pages.count) · old folders \(grid.folders) · final pages \(board.pages.count)")
+            } catch {
+                print("Legacy grid unavailable · \(error)")
+                exit(1)
+            }
+            return
+        }
         if let i = CommandLine.arguments.firstIndex(of: "--check-trackpad") {
             let duration = CommandLine.arguments.dropFirst(i + 1).first.flatMap(Int.init) ?? 10
             if !Trackpad.diagnose(seconds: duration) { exit(1) }

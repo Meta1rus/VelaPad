@@ -108,6 +108,16 @@ enum Catalog {
         let groups = Dictionary(uniqueKeysWithValues: apps.compactMap { app in app.group.map { (app.id, $0) } })
         board.reconcile(ordered, groups: groups)
     }
+
+    static func legacyLayout(for apps: [Application]) throws -> (LegacyGrid, Board) {
+        guard let url = LegacyGrid.location else { throw LegacyGrid.Failure.unavailable }
+        let groups = Dictionary(uniqueKeysWithValues: apps.compactMap { app in app.group.map { (app.id, $0.id) } })
+        let grid = try LegacyGrid(at: url, installed: apps.map(\.id), defaultTitle: tr("Folder", "Папка"),
+                                  groups: groups)
+        var board = grid.board
+        update(&board, using: apps)
+        return (grid, board)
+    }
 }
 
 struct SavedLayout: Codable, Equatable {
