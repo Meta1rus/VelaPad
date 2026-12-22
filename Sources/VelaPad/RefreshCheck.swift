@@ -13,6 +13,9 @@ import AppKit
     private var previous = 0.0
     private var position: CGFloat = 0
     private var samples = [Double]()
+    private var lastPaints = 0
+    private var synchronous = 0.0
+    private var longFrames: [String] = []
 
     private init(_ app: App, screen: NSScreen) {
         self.app = app
@@ -41,11 +44,17 @@ import AppKit
 
     @objc private func tick(_ link: CADisplayLink) {
         let now = CACurrentMediaTime()
+        defer { synchronous = (CACurrentMediaTime() - now) * 1000 }
         if started == 0 { previous = now; started = now; return }
         let elapsed = now - started
         let pad = app.pad
         let duration = 0.72
         samples.append((now - previous) * 1000)
+        if now - previous > 1.5 / Double(maximum) {
+            longFrames.append(String(format: "step %d: %.1f ms, input %.1f, %d redraws",
+                             step, samples.last!, synchronous, TileView.paintCount - lastPaints))
+        }
+        lastPaints = TileView.paintCount
         previous = now
         if elapsed >= duration {
             let ordered = samples.sorted()
@@ -53,6 +62,8 @@ import AppKit
             let p95 = ordered[Int(ceil(0.95 * Double(ordered.count))) - 1]
             print(stages[stage], String(format: "callbacks/s=%.1f p95=%.2f ms max=%.2f ms long=%d/%d",
                 Double(samples.count) / elapsed, p95, ordered.last!, late, samples.count))
+            if !longFrames.isEmpty { print(longFrames.prefix(8).joined(separator: " · ")) }
+            longFrames.removeAll(keepingCapacity: true)
             pad.resetSlide()
             pad.pinnedEdit = false
             if pad.searching { pad.clearSearch(); pad.rebuild() }

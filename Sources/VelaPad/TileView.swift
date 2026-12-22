@@ -64,6 +64,7 @@ extension NSView {
 }
 
 final class TileView: NSView {
+    private(set) static var paintCount = 0
     let tile: Tile
     let label: String
     var icons: [NSImage] {
@@ -227,6 +228,7 @@ final class TileView: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
+        Self.paintCount &+= 1
         let rect = iconFrame
         if selected || dropTarget {
             let highlight = NSBezierPath(roundedRect: rect.insetBy(dx: -2, dy: -2), xRadius: 19, yRadius: 19)

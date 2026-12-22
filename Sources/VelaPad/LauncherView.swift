@@ -37,7 +37,7 @@ final class LauncherView: Plane, NSSearchFieldDelegate {
     var cells: [TileView] = []
     private var reusable: [String: TileView] = [:]
     private let tileLimit = 164
-    private let warmLimit = Board.capacity * 4
+    private let trimLimit = Board.capacity * 4
     private var preload: DispatchWorkItem?
     private var lastQuery = ""
     var pinnedEdit = false { didSet { updateEditing() } }
@@ -151,7 +151,7 @@ final class LauncherView: Plane, NSSearchFieldDelegate {
         let neighbors = nearby.dropFirst().prefix(2).flatMap { page in
             pages[page].enumerated().map { ($0.offset, $0.element) }
         }
-        let inFolders = members.prefix(warmLimit).enumerated().map { ($0.offset % Board.capacity, Tile($0.element)) }
+        let inFolders = members.prefix(tileLimit).enumerated().map { ($0.offset % Board.capacity, Tile($0.element)) }
         preloadNext((neighbors + inFolders)[...], delay: 0.3)
         persist()
     }
@@ -165,7 +165,7 @@ final class LauncherView: Plane, NSSearchFieldDelegate {
             self.preload = nil
             guard self.slide == nil, !self.searching, self.folderID == nil,
                   self.drag.source == nil, !self.inDialog, !self.editing,
-                  self.reusable.count < self.warmLimit else { return }
+                  self.reusable.count < self.tileLimit else { return }
             let current = item.isFolder ? self.layoutState.board.tile(item.id) == item : self.apps[item.id] != nil
             if self.reusable[item.id] == nil && current {
                 let cell = TileView(tile: item, owner: self, frame: self.frameForSlot(index))
@@ -476,10 +476,19 @@ final class LauncherView: Plane, NSSearchFieldDelegate {
         positionControls()
         let items = pageItems()
         if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion && (transition != 0 || zoom) {
-            let animation = CATransition()
-            animation.type = transition == 0 ? .fade : .push
-            animation.subtype = transition < 0 ? .fromLeft : .fromRight
-            animation.duration = 0.2
+            let animation: CAAnimation
+            if transition == 0 {
+                let reveal = CABasicAnimation(keyPath: "opacity")
+                reveal.fromValue = 0.55
+                reveal.toValue = 1
+                animation = reveal
+            } else {
+                let push = CATransition()
+                push.type = .push
+                push.subtype = transition < 0 ? .fromLeft : .fromRight
+                animation = push
+            }
+            animation.duration = 0.17
             animation.preferredFrameRateRange = motionRate
             animation.timingFunction = CAMediaTimingFunction(name: .easeOut)
             deck.layer?.add(animation, forKey: "page")
@@ -493,7 +502,7 @@ final class LauncherView: Plane, NSSearchFieldDelegate {
         }
         cells = tiles(items)
         if reusable.count > tileLimit {
-            let unused = reusable.keys.filter { !visible.contains($0) }.prefix(reusable.count - warmLimit)
+            let unused = reusable.keys.filter { !visible.contains($0) }.prefix(reusable.count - trimLimit)
             for id in unused { reusable.removeValue(forKey: id)?.removeFromSuperview() }
         }
         if let selected, !cells.indices.contains(selected) { self.selected = cells.isEmpty ? nil : 0 }
