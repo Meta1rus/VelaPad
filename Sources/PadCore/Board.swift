@@ -1,5 +1,24 @@
 import Foundation
 
+package struct GridSize: Codable, Equatable {
+    package static let columnRange = 1...12
+    package static let rowRange = 1...8
+    package let columns: Int
+    package let rows: Int
+    package var capacity: Int { columns * rows }
+
+    package init(columns: Int = 7, rows: Int = 5) {
+        self.columns = min(max(columns, 1), Self.columnRange.upperBound)
+        self.rows = min(max(rows, 1), Self.rowRange.upperBound)
+    }
+
+    package init(from decoder: Decoder) throws {
+        let data = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(columns: try data.decode(Int.self, forKey: .columns),
+                  rows: try data.decode(Int.self, forKey: .rows))
+    }
+}
+
 package struct Tile: Codable, Equatable, Identifiable {
     package let id: String
     package var title: String?
@@ -26,6 +45,9 @@ package struct Board: Codable, Equatable {
     package static let gamesID = "folder:games"
     package static let otherID = "folder:other"
     package private(set) var pages: [[Tile]] = []
+    // Omit defaults so an existing layout keeps its exact representation.
+    private var customGrid: GridSize?
+    package var grid: GridSize { customGrid ?? GridSize() }
     package var tiles: [Tile] { pages.flatMap { $0 } }
     package var allIDs: [String] { tiles.flatMap(\.appIDs) }
 
@@ -34,6 +56,20 @@ package struct Board: Codable, Equatable {
     package init(restoring pages: [[Tile]]) {
         self.pages = pages
         reconcile(allIDs)
+    }
+
+    /// Only an explicit size change compacts manual page breaks.
+    @discardableResult
+    package mutating func resize(_ size: GridSize, currentPage: Int) -> Int {
+        let current = min(max(0, currentPage), max(0, pages.count - 1))
+        guard grid != size else { return current }
+        let first = pages.prefix(current).reduce(0) { $0 + $1.count }
+        let ordered = tiles
+        customGrid = size == GridSize() ? nil : size
+        pages = stride(from: 0, to: ordered.count, by: size.capacity).map { start in
+            Array(ordered[start..<min(start + size.capacity, ordered.count)])
+        }
+        return min(first / size.capacity, max(0, pages.count - 1))
     }
 
     package func position(_ id: String) -> (page: Int, index: Int)? {
@@ -107,7 +143,7 @@ package struct Board: Codable, Equatable {
     }
 
     private mutating func append(_ tile: Tile) {
-        if pages.isEmpty || pages.last!.count == Self.capacity { pages.append([]) }
+        if pages.isEmpty || pages.last!.count >= grid.capacity { pages.append([]) }
         pages[pages.count - 1].append(tile)
     }
 
@@ -115,8 +151,8 @@ package struct Board: Codable, Equatable {
         pages.removeAll(where: \.isEmpty)
         var p = 0
         while p < pages.count {
-            if pages[p].count > Self.capacity {
-                let overflow = Array(pages[p].dropFirst(Self.capacity))
+            if pages[p].count > grid.capacity {
+                let overflow = Array(pages[p].dropFirst(grid.capacity))
                 pages[p].removeLast(overflow.count)
                 if p + 1 == pages.count { pages.append([]) }
                 pages[p + 1].insert(contentsOf: overflow, at: 0)
