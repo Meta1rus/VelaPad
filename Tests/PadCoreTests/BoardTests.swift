@@ -63,3 +63,20 @@ private let ids = (0..<77).map(String.init)
     #expect(IndexEntry.matches("тер", in: index) == ["3"])
     #expect(IndexEntry.matches("cafe", in: index) == ["4"])
 }
+
+@Test func fourFingerPinchAndSpread() {
+    var pinch = Pinch()
+    func square(_ r: Double, offset: Double = 0) -> [CGPoint] {
+        [CGPoint(x: offset + r, y: r), CGPoint(x: offset - r, y: r),
+         CGPoint(x: offset + r, y: -r), CGPoint(x: offset - r, y: -r)]
+    }
+    let initial = pinch.update(square(0.3), opening: true)
+    let swipe = pinch.update(square(0.3, offset: 0.1), opening: true)
+    let trigger = pinch.update(square(0.15), opening: true)
+    let repeatTrigger = pinch.update(square(0.13), opening: true)
+    #expect(!initial && !swipe && trigger && !repeatTrigger)
+    _ = pinch.update([], opening: false)
+    _ = pinch.update(square(0.15), opening: false)
+    let spread = pinch.update(square(0.28), opening: false)
+    #expect(spread)
+}

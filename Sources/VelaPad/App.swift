@@ -2,6 +2,7 @@ import AppKit
 import PadCore
 
 @MainActor final class App: NSObject, NSApplicationDelegate {
+    let activation = Activation()
     let pad = LauncherView(frame: .zero)
     let window = PadWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 680),
                            styleMask: [.borderless], backing: .buffered, defer: false)
@@ -35,8 +36,10 @@ import PadCore
                          "Не удалось прочитать раскладку. Изменения останутся в памяти. ") + error.localizedDescription)
         }
         ready = true
+        activation.start(self)
         if !pendingURLs.isEmpty { pad.addApps(pendingURLs) }
-        if CommandLine.arguments.contains("--background") { rescan() }
+        let loginLaunch = NSAppleEventManager.shared().currentAppleEvent?.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem
+        if loginLaunch || CommandLine.arguments.contains("--background") { rescan() }
         else { present() }
     }
 
@@ -78,6 +81,7 @@ import PadCore
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        activation.stop()
         if pad.drag.source == nil { pad.persist() }
     }
 
@@ -127,6 +131,7 @@ import PadCore
     }
 
     func toggle() {
+        guard !pad.inDialog, pad.drag.source == nil else { return }
         if visible { dismiss() } else { present() }
     }
 
@@ -169,8 +174,5 @@ import PadCore
         return menu
     }
 
-    func settings() {
-        pad.alert(tr("Type to search. Drag an icon over another to group apps. Hold Option to edit.",
-                     "Начните вводить название для поиска. Перетащите значок на другой для создания папки. Удерживайте Option для редактирования."))
-    }
+    func settings() { activation.settings() }
 }

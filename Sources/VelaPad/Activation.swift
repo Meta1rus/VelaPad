@@ -1,0 +1,183 @@
+import AppKit
+import Carbon.HIToolbox
+import PadCore
+import ServiceManagement
+
+@MainActor final class Activation {
+    static let shortcuts: [(name: String, key: Int, modifiers: Int)] = [
+        ("⌃⌥Space", kVK_Space, controlKey | optionKey),
+        ("F4", kVK_F4, 0),
+        ("⌥Space", kVK_Space, optionKey),
+        ("⌃⌥L", kVK_ANSI_L, controlKey | optionKey),
+        (tr("Off", "Выкл."), -1, 0)
+    ]
+    static let corners = [tr("Off", "Выкл."), tr("Top left", "Слева вверху"),
+                          tr("Top right", "Справа вверху"), tr("Bottom left", "Слева внизу"),
+                          tr("Bottom right", "Справа внизу")]
+    weak var owner: App?
+    private var hotKey: EventHotKeyRef?
+    private var handler: EventHandlerRef?
+    private var cornerTimer: Timer?
+    private var cornerSince: TimeInterval?
+    private var cornerTriggered = false
+    private var globalGesture: Any?
+    private var localGesture: Any?
+    private var pinch = Pinch()
+
+    private var shortcutIndex: Int { UserDefaults.standard.integer(forKey: "shortcut") }
+    private var cornerIndex: Int { UserDefaults.standard.integer(forKey: "corner") }
+    private var gestures: Bool { UserDefaults.standard.bool(forKey: "pinch") }
+
+    func start(_ app: App) {
+        owner = app
+        var type = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+        let context = Unmanaged.passUnretained(self).toOpaque()
+        InstallEventHandler(GetApplicationEventTarget(), { _, event, context -> OSStatus in
+            guard let event, let context else { return OSStatus(eventNotHandledErr) }
+            var key = EventHotKeyID()
+            let status = GetEventParameter(event, EventParamName(kEventParamDirectObject),
+                                           EventParamType(typeEventHotKeyID), nil,
+                                           MemoryLayout<EventHotKeyID>.size, nil, &key)
+            guard status == noErr, key.signature == 0x56454C41, key.id == 1 else {
+                return OSStatus(eventNotHandledErr)
+            }
+            let controller = Unmanaged<Activation>.fromOpaque(context).takeUnretainedValue()
+            DispatchQueue.main.async { controller.owner?.toggle() }
+            return noErr
+        }, 1, &type, context, &handler)
+        configure()
+    }
+
+    func stop() {
+        if let hotKey { UnregisterEventHotKey(hotKey); self.hotKey = nil }
+        if let handler { RemoveEventHandler(handler); self.handler = nil }
+        cornerTimer?.invalidate()
+        clearMonitors()
+    }
+
+    private func clearMonitors() {
+        if let globalGesture { NSEvent.removeMonitor(globalGesture); self.globalGesture = nil }
+        if let localGesture { NSEvent.removeMonitor(localGesture); self.localGesture = nil }
+    }
+
+    private func configure() {
+        if let hotKey { UnregisterEventHotKey(hotKey); self.hotKey = nil }
+        let index = Self.shortcuts.indices.contains(shortcutIndex) ? shortcutIndex : 0
+        let shortcut = Self.shortcuts[index]
+        if shortcut.key >= 0 {
+            let code = RegisterEventHotKey(UInt32(shortcut.key), UInt32(shortcut.modifiers),
+                                           EventHotKeyID(signature: 0x56454C41, id: 1),
+                                           GetApplicationEventTarget(), 0, &hotKey)
+            if code != noErr || handler == nil {
+                owner?.pad.alert(tr("Shortcut unavailable. Choose another in VelaPad settings.",
+                                    "Сочетание занято или недоступно. Выберите другое в настройках VelaPad."))
+            }
+        }
+        cornerTimer?.invalidate()
+        if (1...4).contains(cornerIndex) {
+            cornerTimer = Timer.scheduledTimer(withTimeInterval: 0.10, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated { self?.checkCorner() }
+            }
+        }
+        clearMonitors()
+        pinch = Pinch()
+        if gestures {
+            // Observe only indirect gesture events. Never register for keys or record touches.
+            globalGesture = NSEvent.addGlobalMonitorForEvents(matching: .gesture) { [weak self] event in
+                self?.track(event)
+            }
+            localGesture = NSEvent.addLocalMonitorForEvents(matching: .gesture) { [weak self] event in
+                self?.track(event)
+                return event
+            }
+        }
+    }
+
+    private func track(_ event: NSEvent) {
+        guard event.type == .gesture, let owner, !owner.pad.inDialog else { return }
+        let points = event.allTouches().filter {
+            $0.type == .indirect && $0.phase.isSubset(of: .touching)
+        }.map(\.normalizedPosition)
+        if pinch.update(points, opening: !owner.visible) { owner.toggle() }
+    }
+
+    private func checkCorner() {
+        let p = NSEvent.mouseLocation
+        let index = cornerIndex
+        let inside = NSScreen.screens.contains { screen in
+            let f = screen.frame
+            let x = index == 1 || index == 3 ? f.minX : f.maxX
+            let y = index <= 2 ? f.maxY : f.minY
+            return abs(p.x - x) <= 3 && abs(p.y - y) <= 3
+        }
+        guard inside, NSEvent.pressedMouseButtons == 0 else {
+            cornerSince = nil
+            cornerTriggered = false
+            return
+        }
+        let now = ProcessInfo.processInfo.systemUptime
+        guard let cornerSince else { self.cornerSince = now; return }
+        if !cornerTriggered && now - cornerSince > 0.18 {
+            cornerTriggered = true
+            owner?.toggle()
+        }
+    }
+
+    func settings() {
+        guard let owner, !owner.pad.inDialog else { return }
+        owner.pad.inDialog = true
+        defer { owner.pad.inDialog = false }
+        NSApp.unhide(nil)
+        NSApp.activate()
+        let dialog = NSAlert()
+        dialog.messageText = tr("VelaPad Settings", "Настройки VelaPad")
+        dialog.informativeText = tr("Use the Dock or a shortcut to show or hide your apps.",
+                                   "Открывайте и закрывайте меню значком в Dock или с клавиатуры.")
+        let box = NSView(frame: NSRect(x: 0, y: 0, width: 364, height: 190))
+        func popup(_ text: String, _ items: [String], _ index: Int, y: CGFloat) -> NSPopUpButton {
+            let label = NSTextField(labelWithString: text)
+            label.frame = NSRect(x: 0, y: y + 4, width: 175, height: 20)
+            box.addSubview(label)
+            let button = NSPopUpButton(frame: NSRect(x: 174, y: y, width: 190, height: 28))
+            button.addItems(withTitles: items)
+            button.selectItem(at: items.indices.contains(index) ? index : 0)
+            button.setAccessibilityLabel(text)
+            box.addSubview(button)
+            return button
+        }
+        let key = popup(tr("Shortcut", "Клавиши"), Self.shortcuts.map(\.name), shortcutIndex, y: 158)
+        let corner = popup(tr("Hot corner", "Активный угол"), Self.corners, cornerIndex, y: 123)
+        let login = NSButton(checkboxWithTitle: tr("Open at login", "Запускать при входе"), target: nil, action: nil)
+        login.frame = NSRect(x: 0, y: 89, width: 364, height: 24)
+        let registered = SMAppService.mainApp.status == .enabled
+        login.state = registered ? .on : .off
+        box.addSubview(login)
+        let gesture = NSButton(checkboxWithTitle: tr("Four-finger pinch (experimental)",
+                                                "Сведение четырёх пальцев (эксперимент)"), target: nil, action: nil)
+        gesture.frame = NSRect(x: 0, y: 61, width: 364, height: 24)
+        gesture.state = gestures ? .on : .off
+        box.addSubview(gesture)
+        let hint = NSTextField(wrappingLabelWithString: tr(
+            "Works when macOS passes trackpad gestures to VelaPad. If your keyboard uses media keys, press Fn with F4.",
+            "Жест работает, когда macOS передаёт касания трекпада. Если F4 выполняет системное действие, нажмите Fn и F4."))
+        hint.textColor = .secondaryLabelColor
+        hint.font = .systemFont(ofSize: 12)
+        hint.frame = NSRect(x: 0, y: 0, width: 364, height: 55)
+        box.addSubview(hint)
+        dialog.accessoryView = box
+        dialog.addButton(withTitle: tr("Save", "Сохранить"))
+        dialog.addButton(withTitle: tr("Cancel", "Отменить"))
+        guard dialog.runModal() == .alertFirstButtonReturn else { return }
+        UserDefaults.standard.set(key.indexOfSelectedItem, forKey: "shortcut")
+        UserDefaults.standard.set(corner.indexOfSelectedItem, forKey: "corner")
+        UserDefaults.standard.set(gesture.state == .on, forKey: "pinch")
+        configure()
+        if registered != (login.state == .on) {
+            do {
+                if registered { try SMAppService.mainApp.unregister() }
+                else { try SMAppService.mainApp.register() }
+                if SMAppService.mainApp.status == .requiresApproval { SMAppService.openSystemSettingsLoginItems() }
+            } catch { owner.pad.alert(error.localizedDescription) }
+        }
+    }
+}
