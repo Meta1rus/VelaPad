@@ -100,11 +100,25 @@ import PadCore
             view.rebuild()
         }
         let singles = board.tiles.filter { !$0.isFolder }
+        if singles.count > Board.capacity {
+            var large = board
+            let f = large.group(singles[1].id, onto: singles[0].id, title: "Test")!
+            for tile in singles[2...Board.capacity] { large.group(tile.id, onto: f, title: "") }
+            view.layoutState.board = large
+            view.openFolder(f)
+            precondition(view.pageCount == 2 && view.cells.count == Board.capacity)
+            view.turn(to: 1)
+            precondition(view.cells.count == 1 && view.cells[0].tile.id == singles[Board.capacity].id)
+            view.closeFolder()
+            view.layoutState = initial
+            view.rebuild()
+            print("PASS · 35 icons on the first folder page and one on the second")
+        }
         if singles.count > 1 {
             let a = singles[0].id, b = singles[1].id
             view.drag.target = b
             view.commitDrop(a)
-            precondition(view.folderID != nil && view.cells.count == 2)
+            precondition(view.folderID != nil && view.cells.count == 2 && view.rows == 2)
             view.titleField.stringValue = "Test"
             view.finishRename()
             precondition(view.layoutState.board.tile(a)?.title == "Test")

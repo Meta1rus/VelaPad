@@ -227,13 +227,40 @@ final class LauncherView: Plane, NSSearchFieldDelegate {
 
     func openFolder(_ id: String, rename: Bool = false) {
         guard let tile = layoutState.board.tile(id), tile.isFolder else { return }
+        let icon = cells.first(where: { $0.tile.id == id }).map { convert($0.iconFrame, from: $0) }
         clearSearch()
         folderID = id
         folderPage = 0
         titleField.stringValue = tile.title ?? ""
-        rebuild(zoom: true)
+        rebuild(zoom: icon == nil)
+        if let icon, window?.isVisible == true, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            expandFolder(from: icon)
+        }
         window?.makeFirstResponder(rename ? titleField : self)
         if rename { titleField.selectText(nil) }
+    }
+
+    private func expandFolder(from icon: NSRect) {
+        let start = CGPoint(x: icon.midX, y: icon.midY)
+        let scale = min(0.35, max(0.1, icon.width / panel.frame.width))
+        for view in [panel, viewport, titleField, dots] {
+            guard let layer = view.layer else { continue }
+            let grow = CABasicAnimation(keyPath: "transform.scale")
+            grow.fromValue = scale
+            grow.toValue = 1
+            let move = CABasicAnimation(keyPath: "position")
+            move.fromValue = CGPoint(x: start.x + (layer.position.x - start.x) * scale,
+                                     y: start.y + (layer.position.y - start.y) * scale)
+            move.toValue = layer.position
+            let fade = CABasicAnimation(keyPath: "opacity")
+            fade.fromValue = 0.35
+            fade.toValue = 1
+            let group = CAAnimationGroup()
+            group.animations = [grow, move, fade]
+            group.duration = 0.21
+            group.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            layer.add(group, forKey: "folderOpen")
+        }
     }
 
     func closeFolder() {
@@ -283,11 +310,18 @@ final class LauncherView: Plane, NSSearchFieldDelegate {
         titleField.isHidden = !folder
         search.isHidden = folder
         search.frame = NSRect(x: available.midX - 122, y: available.minY + 13, width: 244, height: 32).integral
-        columns = folder ? 5 : Board.columns
-        rows = folder ? 3 : Board.rows
+        columns = Board.columns
+        rows = Board.rows
+        if let folderID, let members = layoutState.board.tile(folderID)?.children {
+            // Reserve room for an incoming drag, but avoid a large empty panel
+            // for small folders. Full folder pages use the same grid as the desktop.
+            let incoming = drag.source.map { members.contains($0) ? 0 : 1 } ?? 0
+            rows = min(Board.rows, max(2, (members.count + incoming + columns - 1) / columns))
+        }
         let maxHeight = available.height - (folder ? 142 : 112)
-        let height = max(120, min(maxHeight, folder ? available.height * 0.59 : 950))
-        let width = min(available.width * (folder ? 0.73 : 0.89),
+        let pageHeight = max(120, min(maxHeight, folder ? available.height * 0.84 : 950, 950))
+        let height = pageHeight * CGFloat(rows) / CGFloat(Board.rows)
+        let width = min(available.width * (folder ? 0.82 : 0.89),
                         height / CGFloat(rows) * CGFloat(columns) * 1.36)
         grid = NSRect(x: available.midX - width / 2,
                       y: available.midY - height / 2 + (folder ? 15 : 8),
@@ -311,6 +345,7 @@ final class LauncherView: Plane, NSSearchFieldDelegate {
 
     func rebuild(transition: Int = 0, zoom: Bool = false) {
         guard bounds.width > 0 else { return }
+        for view in [panel, viewport, titleField, dots] { view.layer?.removeAnimation(forKey: "folderOpen") }
         resetSlide()
         positionControls()
         let items = pageItems()
