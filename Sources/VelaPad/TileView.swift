@@ -3,17 +3,53 @@ import PadCore
 
 @MainActor final class IconCache {
     private let cache = NSCache<NSURL, NSImage>()
+    private let queue = DispatchQueue(label: "VelaPad.icon-thumbnails", qos: .utility)
+    private var generation = 0
+
+    init() {
+        cache.countLimit = 200
+        cache.totalCostLimit = 56 * 1024 * 1024
+    }
+
+    // Decode at most the nearby pages. A serial worker bounds CPU use and owns
+    // each bitmap until it delivers an immutable image to the main queue.
+    func warm(_ apps: [Application]) {
+        let version = generation
+        for app in apps.prefix(140) where cache.object(forKey: app.url as NSURL) == nil {
+            let url = app.url
+            queue.async { [weak self] in
+                autoreleasepool {
+                    let size = 264
+                    guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: size, pixelsHigh: size,
+                        bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                        colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
+                          let context = NSGraphicsContext(bitmapImageRep: rep) else { return }
+                    let icon = NSWorkspace.shared.icon(forFile: url.resolvingSymlinksInPath().path)
+                    NSGraphicsContext.saveGraphicsState()
+                    NSGraphicsContext.current = context
+                    context.imageInterpolation = .high
+                    icon.draw(in: NSRect(x: 0, y: 0, width: size, height: size))
+                    NSGraphicsContext.restoreGraphicsState()
+                    guard let bitmap = rep.cgImage else { return }
+                    DispatchQueue.main.async { [weak self] in
+                        guard let self, self.generation == version else { return }
+                        let thumbnail = NSImage(cgImage: bitmap, size: NSSize(width: 132, height: 132))
+                        self.cache.setObject(thumbnail, forKey: url as NSURL, cost: size * size * 4)
+                    }
+                }
+            }
+        }
+    }
 
     func image(_ app: Application) -> NSImage {
         if let hit = cache.object(forKey: app.url as NSURL) { return hit }
         let icon = NSWorkspace.shared.icon(forFile: app.url.resolvingSymlinksInPath().path)
         icon.size = NSSize(width: 128, height: 128)
-        cache.countLimit = 256
         cache.setObject(icon, forKey: app.url as NSURL)
         return icon
     }
 
-    func clear() { cache.removeAllObjects() }
+    func clear() { generation &+= 1; cache.removeAllObjects() }
 }
 
 extension NSView {
@@ -30,7 +66,10 @@ extension NSView {
 final class TileView: NSView {
     let tile: Tile
     let label: String
-    let icons: [NSImage]
+    var icons: [NSImage] {
+        guard let owner else { return [] }
+        return tile.appIDs.prefix(9).compactMap { owner.apps[$0] ?? owner.pending[$0] }.map { owner.cache.image($0) }
+    }
     let removable: Bool
     var selected = false { didSet { if selected != oldValue { needsDisplay = true } } }
     var dropTarget = false { didSet { if dropTarget != oldValue { needsDisplay = true } } }
@@ -54,7 +93,6 @@ final class TileView: NSView {
         self.tile = tile
         self.owner = owner
         self.label = tile.title ?? owner.apps[tile.id]?.name ?? owner.pending[tile.id]?.name ?? ""
-        self.icons = tile.appIDs.prefix(9).compactMap { owner.apps[$0] ?? owner.pending[$0] }.map { owner.cache.image($0) }
         self.removable = !tile.isFolder && owner.apps[tile.id]?.canTrash == true
         super.init(frame: frame)
         wantsLayer = true

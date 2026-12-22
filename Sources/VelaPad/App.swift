@@ -35,6 +35,8 @@ import PadCore
         pad.refresh = { [weak self] in self?.rescan() }
         pad.showSettings = { [weak self] in self?.settings() }
         installMenu()
+        position()
+        pad.layoutSubtreeIfNeeded()
         if checkingWindow {
             pad.storeURL = nil
             ready = true

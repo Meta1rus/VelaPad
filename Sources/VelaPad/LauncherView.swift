@@ -47,7 +47,6 @@ final class LauncherView: Plane, NSSearchFieldDelegate {
     let search = NSSearchField()
     let titleField = NSTextField()
     let shade = Backdrop()
-    private let backdrop = NSVisualEffectView()
     private let dots = Plane()
     private let message = NSTextField(labelWithString: "")
     var grid = NSRect.zero
@@ -82,10 +81,7 @@ final class LauncherView: Plane, NSSearchFieldDelegate {
         super.init(frame: frame)
         wantsLayer = true
         appearance = NSAppearance(named: .vibrantDark)
-        backdrop.material = .fullScreenUI
-        backdrop.blendingMode = .behindWindow
-        backdrop.state = .active
-        for view in [backdrop, shade, panel, viewport, search, titleField, dots, message] { addSubview(view) }
+        for view in [shade, panel, viewport, search, titleField, dots, message] { addSubview(view) }
         viewport.wantsLayer = true
         viewport.layer?.masksToBounds = true
         viewport.addSubview(deck)
@@ -138,6 +134,10 @@ final class LauncherView: Plane, NSSearchFieldDelegate {
         Catalog.update(&layoutState.board, using: list)
         if let folderID, layoutState.board.tile(folderID)?.isFolder != true { self.folderID = nil }
         layoutState.page = max(0, min(layoutState.page, layoutState.board.pages.count - 1))
+        let pages = layoutState.board.pages
+        let nearby = pages.indices.sorted { abs($0 - layoutState.page) < abs($1 - layoutState.page) }
+        let visible = nearby.prefix(4).flatMap { pages[$0] }.flatMap { $0.appIDs.prefix(9) }
+        cache.warm(visible.compactMap { apps[$0] })
         rebuild()
         persist()
     }
@@ -318,7 +318,6 @@ final class LauncherView: Plane, NSSearchFieldDelegate {
     }
 
     private func positionControls() {
-        backdrop.frame = bounds
         shade.frame = bounds
         let available = NSRect(x: safe.left, y: safe.top, width: max(360, bounds.width - safe.left - safe.right),
                                height: max(270, bounds.height - safe.top - safe.bottom))

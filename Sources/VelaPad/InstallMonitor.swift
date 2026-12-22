@@ -57,7 +57,6 @@ import PadCore
     private func scheduleScan() {
         refresh?.cancel()
         let next = DispatchWorkItem { [weak self] in
-            self?.app?.pad.cache.clear()
             self?.app?.rescan()
         }
         refresh = next
