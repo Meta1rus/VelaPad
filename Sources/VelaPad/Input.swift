@@ -8,7 +8,7 @@ struct ScrollState {
     var magnification: CGFloat = 0
 }
 
-final class PadWindow: NSWindow {
+final class PadWindow: NSPanel {
     weak var pad: LauncherView?
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }

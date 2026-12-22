@@ -47,6 +47,10 @@ private let receiveFrame: VPFrameHandler = { generation, device, now, count, xy 
     fileprivate func consume(generation: UInt64, device: UInt32, time: TimeInterval,
                              count: Int, points: [CGPoint]) {
         guard generation == self.generation, devices > 0 else { return }
+        recognize(device: device, time: time, count: count, points: points)
+    }
+
+    private func recognize(device: UInt32, time: TimeInterval, count: Int, points: [CGPoint]) {
         guard count == 4 else {
             sensors[device, default: Pinch()].contactCount(count, at: time)
             return
@@ -54,6 +58,15 @@ private let receiveFrame: VPFrameHandler = { generation, device, now, count, xy 
         fourFingerFrames += 1
         if let motion = sensors[device, default: Pinch()].update(points, at: time) {
             onGesture?(motion)
+        }
+    }
+
+    // A standalone reader with no driver connection for repeatable AppKit checks.
+    static func replay(_ frames: [[CGPoint]], action: @escaping (Pinch.Direction) -> Void) {
+        let reader = Trackpad()
+        reader.onGesture = action
+        for (i, frame) in frames.enumerated() {
+            reader.recognize(device: 0, time: Double(i) / 80, count: frame.count, points: frame)
         }
     }
 

@@ -95,3 +95,55 @@ import PadCore
         try bitmap.representation(using: .png, properties: [:])?.write(to: url.appendingPathComponent(name + ".png"))
     }
 }
+
+extension SmokeCheck {
+    /// Exercise the actual activation and dismissal code in a separate process.
+    /// No system input is injected, and this process never writes the user's layout.
+    static func gestureWindow(_ app: App) {
+        func fail(_ message: String) -> Never {
+            print("FAIL · " + message)
+            exit(1)
+        }
+        func fingers(_ scale: Double, x: Double = 0) -> [CGPoint] {
+            [(-0.2, -0.26), (-0.12, 0.15), (0.03, 0.29), (0.17, 0.13)].map {
+                CGPoint(x: 0.5 + $0.0 * scale + x, y: 0.5 + $0.1 * scale)
+            }
+        }
+        let samples = (0...16).map { Double($0) / 16 }
+        let inward = samples.map { fingers(1 - $0 * 0.47) }
+        let outward = Array(inward.reversed())
+        let swipe = samples.map { fingers(1, x: $0 * 0.2) }
+        var directions: [Pinch.Direction] = []
+        let apply: (Pinch.Direction) -> Void = { motion in
+            directions.append(motion)
+            app.activation.perform(motion)
+        }
+        app.pad.apply(Catalog.scan())
+        Trackpad.replay(swipe, action: apply)
+        guard !app.visible, directions.isEmpty else { fail("swipe toggled launcher") }
+        Trackpad.replay(inward, action: apply)
+        guard app.visible, app.window.isVisible, directions == [.inward] else {
+            fail("inward gesture did not open exactly once")
+        }
+        let started = ProcessInfo.processInfo.systemUptime
+        func verify() {
+            let elapsed = ProcessInfo.processInfo.systemUptime - started
+            let focused = app.pad.search.currentEditor() != nil && app.window.isKeyWindow
+            let visible = app.visible && app.window.isVisible && app.window.alphaValue > 0.95
+            if (!visible || !focused) && elapsed < 2 {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { verify() }
+                return
+            }
+            print("Activation check · active=\(NSApp.isActive) key=\(app.window.isKeyWindow) editor=\(app.pad.search.currentEditor() != nil) visible=\(app.visible) window=\(app.window.isVisible) alpha=\(app.window.alphaValue) focused=\(focused) after=\(elapsed)s")
+            Trackpad.replay(outward, action: apply)
+            guard !app.visible, !app.window.isVisible, directions == [.inward, .outward] else {
+                fail("outward gesture did not close exactly once")
+            }
+            guard visible && focused else { fail("visible=\(visible) focused=\(focused)") }
+            print("PASS · synthetic swipe ignored · real window opened · search focused · window dismissed")
+            fflush(stdout)
+            exit(0)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { verify() }
+    }
+}

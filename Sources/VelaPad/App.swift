@@ -1,21 +1,25 @@
 import AppKit
 import PadCore
 
-@MainActor final class App: NSObject, NSApplicationDelegate {
+@MainActor final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     let dockBadges = DockBadges()
     let installs = InstallMonitor()
     let activation = Activation()
     let pad = LauncherView(frame: .zero)
     let window = PadWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 680),
-                           styleMask: [.borderless], backing: .buffered, defer: false)
+                           styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
     var visible = false
     private var scanVersion = 0
     private let scanQueue = DispatchQueue(label: "VelaPad.catalog", qos: .userInitiated)
     private var pendingURLs: [URL] = []
     private var ready = false
+    private let checkingWindow = CommandLine.arguments.contains("--check-gesture-window")
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        window.delegate = self
         window.title = "VelaPad"
+        window.becomesKeyOnlyIfNeeded = false
+        window.hidesOnDeactivate = false
         window.backgroundColor = .clear
         window.isOpaque = false
         window.hasShadow = false
@@ -30,6 +34,13 @@ import PadCore
         pad.refresh = { [weak self] in self?.rescan() }
         pad.showSettings = { [weak self] in self?.settings() }
         installMenu()
+        if checkingWindow {
+            pad.storeURL = nil
+            ready = true
+            activation.owner = self
+            DispatchQueue.main.async { SmokeCheck.gestureWindow(self) }
+            return
+        }
         do { pad.layoutState = try SavedLayout.read() }
         catch {
             // Never replace an unreadable layout with a fresh one.
@@ -80,6 +91,20 @@ import PadCore
         if visible { position() }
     }
 
+    func applicationDidBecomeActive(_ notification: Notification) {
+        guard visible, !pad.inDialog, pad.folderID == nil else { return }
+        window.makeKeyAndOrderFront(nil)
+        if pad.search.currentEditor() == nil { window.makeFirstResponder(pad.search) }
+    }
+
+    func windowDidResignKey(_ notification: Notification) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.visible, !self.window.isKeyWindow, self.pad.drag.source == nil,
+                  !self.pad.inDialog, NSApp.modalWindow == nil else { return }
+            self.dismiss(deactivate: false)
+        }
+    }
+
     func applicationDidResignActive(_ notification: Notification) {
         if pad.drag.proxy != nil { pad.finishLocalDrag(nil) }
         if visible && !pad.inDialog && pad.drag.source == nil { dismiss(deactivate: false) }
@@ -108,13 +133,20 @@ import PadCore
         visible = true
         position()
         pad.prepare()
-        dockBadges.start(on: pad)
-        rescan()
+        if !checkingWindow {
+            dockBadges.start(on: pad)
+            rescan()
+        }
         NSApp.unhide(nil)
-        NSApp.activate()
         window.alphaValue = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 1 : 0
         window.makeKeyAndOrderFront(nil)
         window.makeFirstResponder(pad.search)
+        // Becoming active is asynchronous when a different app owns the current Space.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.visible, !self.pad.inDialog, self.pad.folderID == nil else { return }
+            if !self.window.isKeyWindow { self.window.makeKeyAndOrderFront(nil) }
+            if self.pad.search.currentEditor() == nil { self.window.makeFirstResponder(self.pad.search) }
+        }
         if window.alphaValue != 1 {
             NSAnimationContext.runAnimationGroup { context in
                 context.duration = 0.16
