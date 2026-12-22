@@ -6,7 +6,7 @@ import PadCore
 
     func image(_ app: Application) -> NSImage {
         if let hit = cache.object(forKey: app.url as NSURL) { return hit }
-        let icon = NSWorkspace.shared.icon(forFile: app.url.path)
+        let icon = NSWorkspace.shared.icon(forFile: app.url.resolvingSymlinksInPath().path)
         icon.size = NSSize(width: 128, height: 128)
         cache.countLimit = 256
         cache.setObject(icon, forKey: app.url as NSURL)
@@ -110,6 +110,12 @@ final class TileView: NSView {
     }
 
     private func paintDate(in rect: NSRect) {
+        // The system icon can contain a miniature month grid or no date at all.
+        // Draw an opaque page behind the current date on either variant.
+        let page = NSRect(x: rect.minX + rect.width * 0.16, y: rect.minY + rect.height * 0.296,
+                          width: rect.width * 0.68, height: rect.height * 0.59)
+        NSColor(white: 0.992, alpha: 1).setFill()
+        NSBezierPath(roundedRect: page, xRadius: 9, yRadius: 9).fill()
         let now = Date()
         let paragraph = NSMutableParagraphStyle()
         paragraph.alignment = .center

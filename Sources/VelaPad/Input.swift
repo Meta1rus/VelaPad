@@ -15,6 +15,16 @@ final class PadWindow: NSWindow {
 
     override func sendEvent(_ event: NSEvent) {
         guard let pad, !pad.inDialog else { super.sendEvent(event); return }
+        if pad.drag.proxy != nil {
+            switch event.type {
+            case .leftMouseDragged: pad.trackLocalDrag(event); return
+            case .leftMouseUp: pad.finishLocalDrag(event); return
+            case .keyDown:
+                if event.keyCode == 53 { pad.finishLocalDrag(nil) }
+                return
+            default: break
+            }
+        }
         switch event.type {
         case .flagsChanged:
             pad.optionDown = event.modifierFlags.contains(.option)

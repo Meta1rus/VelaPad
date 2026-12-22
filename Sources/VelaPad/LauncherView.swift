@@ -5,17 +5,6 @@ class Plane: NSView {
     override var isFlipped: Bool { true }
 }
 
-final class Shade: Plane {
-    override func draw(_ dirtyRect: NSRect) {
-        let solid = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
-        let colors: [NSColor] = [
-            .init(srgbRed: 0.06, green: 0.10, blue: 0.18, alpha: solid ? 1 : 0.23),
-            .init(srgbRed: 0.015, green: 0.03, blue: 0.08, alpha: solid ? 1 : 0.37)
-        ]
-        NSGradient(colors: colors)?.draw(in: bounds, angle: 90)
-    }
-}
-
 final class PageDot: NSButton {
     var active = false
     override func draw(_ dirtyRect: NSRect) {
@@ -53,7 +42,7 @@ final class LauncherView: Plane, NSSearchFieldDelegate {
     let panel = Plane()
     let search = NSSearchField()
     let titleField = NSTextField()
-    private let shade = Shade()
+    let shade = Backdrop()
     private let backdrop = NSVisualEffectView()
     private let dots = Plane()
     private let message = NSTextField(labelWithString: "")
@@ -85,7 +74,7 @@ final class LauncherView: Plane, NSSearchFieldDelegate {
         backdrop.state = .active
         for view in [backdrop, shade, panel, deck, search, titleField, dots, message] { addSubview(view) }
         deck.wantsLayer = true
-        panel.round(34, fill: NSColor(white: 0.1, alpha: 0.64), border: .white.withAlphaComponent(0.21))
+        panel.round(34, fill: NSColor(white: 0.08, alpha: 0.49), border: .white.withAlphaComponent(0.21))
         search.placeholderString = tr("Search", "Поиск")
         search.focusRingType = .none
         search.font = .systemFont(ofSize: 14)
@@ -107,7 +96,7 @@ final class LauncherView: Plane, NSSearchFieldDelegate {
         message.textColor = .white
         message.font = .systemFont(ofSize: 21, weight: .medium)
         message.alignment = .center
-        registerForDraggedTypes([.fileURL, .velaTile])
+        registerForDraggedTypes([.fileURL])
         allowedTouchTypes = [.indirect]
     }
 
@@ -168,6 +157,7 @@ final class LauncherView: Plane, NSSearchFieldDelegate {
         selected = nil
         pinnedEdit = false
         optionDown = NSEvent.modifierFlags.contains(.option)
+        if drag.proxy != nil { finishLocalDrag(nil) }
         drag = DragState()
         clearSearch()
         rebuild()
@@ -276,7 +266,7 @@ final class LauncherView: Plane, NSSearchFieldDelegate {
     func frameForSlot(_ i: Int) -> NSRect {
         let box = NSRect(x: CGFloat(i % columns) * tileSize.width, y: CGFloat(i / columns) * tileSize.height,
                          width: tileSize.width, height: tileSize.height)
-        let width = min(box.width - 6, 178)
+        let width = min(box.width - 6, 230)
         let height = min(box.height - 4, 161, width * 0.89 + 27)
         return NSRect(x: box.midX - width / 2, y: box.midY - height / 2, width: width, height: height).integral
     }

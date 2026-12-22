@@ -1,10 +1,6 @@
 import AppKit
 import PadCore
 
-extension NSPasteboard.PasteboardType {
-    static let velaTile = Self("io.github.Meta1rus.VelaPad.tile")
-}
-
 struct DragState {
     var source: String?
     var edge = 0
@@ -15,15 +11,13 @@ struct DragState {
     var marker: NSView?
     var initialPage = 0
     var accepted = false
+    var proxy: NSImageView?
+    var pickup = NSPoint.zero
 }
 
 extension LauncherView: NSDraggingSource {
     func beginDrag(_ cell: TileView, event: NSEvent) {
         guard transfers[cell.tile.id] == nil else { return }
-        let item = NSPasteboardItem()
-        item.setString(cell.tile.id, forType: .velaTile)
-        if let app = apps[cell.tile.id] { item.setString(app.url.absoluteString, forType: .fileURL) }
-        let object = NSDraggingItem(pasteboardWriter: item)
         let frame = convert(cell.iconFrame, from: cell)
         let image: NSImage
         if cell.tile.isFolder, let bitmap = cell.bitmapImageRepForCachingDisplay(in: cell.iconFrame) {
@@ -33,11 +27,54 @@ extension LauncherView: NSDraggingSource {
         } else if let icon = cell.icons.first {
             image = icon
         } else { return }
-        object.setDraggingFrame(frame, contents: image)
-        drag = DragState(source: cell.tile.id, initialPage: layoutState.page)
+        let proxy = NSImageView(frame: frame)
+        proxy.image = image
+        proxy.imageScaling = .scaleProportionallyUpOrDown
+        proxy.alphaValue = 0.92
+        addSubview(proxy)
+        drag = DragState(source: cell.tile.id, initialPage: layoutState.page, proxy: proxy)
+        drag.pickup = NSPoint(x: frame.width / 2, y: frame.height / 2)
         cell.alphaValue = 0.22
-        _ = beginDraggingSession(with: [object], event: event, source: self)
         if !searching && folderID == nil { rebuild() }
+        trackLocalDrag(event)
+    }
+
+    // Keep a drag inside the grid independent of the source view. It can disappear
+    // when an edge changes the page or a folder collapses during the same drag.
+    func trackLocalDrag(_ event: NSEvent) {
+        guard let id = drag.source, let proxy = drag.proxy else { return }
+        let point = convert(event.locationInWindow, from: nil)
+        proxy.setFrameOrigin(NSPoint(x: point.x - drag.pickup.x, y: point.y - drag.pickup.y))
+        // Hand real application URLs to the system when crossing toward the Dock.
+        let dock = point.y >= bounds.maxY - max(4, safe.bottom) ||
+            (safe.left > 4 && point.x <= safe.left) ||
+            (safe.right > 4 && point.x >= bounds.maxX - safe.right)
+        if let app = apps[id], (dock || searching), event.type == .leftMouseDragged {
+            endTracking()
+            let item = NSDraggingItem(pasteboardWriter: app.url as NSURL)
+            item.setDraggingFrame(proxy.frame, contents: proxy.image)
+            proxy.removeFromSuperview()
+            drag.proxy = nil
+            _ = beginDraggingSession(with: [item], event: event, source: self)
+            return
+        }
+        updateDrop(at: point, id: id)
+    }
+
+    func finishLocalDrag(_ event: NSEvent?) {
+        guard let id = drag.source, let proxy = drag.proxy else { return }
+        proxy.removeFromSuperview()
+        if let event, !searching, bounds.contains(convert(event.locationInWindow, from: nil)) {
+            trackLocalDrag(event)
+            endTracking()
+            commitDrop(id)
+        } else {
+            endTracking()
+            layoutState.page = drag.initialPage
+        }
+        drag = DragState()
+        rebuild()
+        persist()
     }
 
     func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext)
@@ -95,7 +132,11 @@ extension LauncherView: NSDraggingSource {
                 options: [.urlReadingFileURLsOnly: true]) ? .copy : []
         }
         guard !searching else { return [] }
-        let point = convert(sender.draggingLocation, from: nil)
+        updateDrop(at: convert(sender.draggingLocation, from: nil), id: id)
+        return .move
+    }
+
+    private func updateDrop(at point: NSPoint, id: String) {
         let local = deck.convert(point, from: self)
         drag.outsideFolder = folderID != nil && !panel.frame.contains(point)
         if drag.outsideFolder {
@@ -108,18 +149,18 @@ extension LauncherView: NSDraggingSource {
         drag.target = nil
         drag.marker?.removeFromSuperview()
         for cell in cells { cell.dropTarget = false }
-        if drag.outsideFolder { return .move }
+        if drag.outsideFolder { return }
         let row = max(0, min(rows - 1, Int(local.y / tileSize.height)))
         let col = max(0, min(columns - 1, Int(local.x / tileSize.width)))
         let i = row * columns + col
         if folderID == nil, apps[id] != nil, i < cells.count, cells[i].tile.id != id,
-           !cells[i].tile.children.contains(id) {
+           !cells[i].tile.children.contains(id), pending[cells[i].tile.id] == nil {
             let cell = cells[i]
             let icon = cell.convert(cell.iconFrame, to: deck)
             if icon.insetBy(dx: icon.width * 0.2, dy: icon.height * 0.18).contains(local) {
                 cell.dropTarget = true
                 drag.target = cell.tile.id
-                return .move
+                return
             }
         }
         let after = local.x > (CGFloat(col) + 0.5) * tileSize.width
@@ -132,7 +173,6 @@ extension LauncherView: NSDraggingSource {
         marker.round(1.5, fill: .white.withAlphaComponent(0.94))
         drag.marker = marker
         deck.addSubview(marker)
-        return .move
     }
 
     override func draggingExited(_ sender: NSDraggingInfo?) { endTracking() }

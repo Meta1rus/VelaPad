@@ -79,6 +79,7 @@ import PadCore
     }
 
     func applicationDidResignActive(_ notification: Notification) {
+        if pad.drag.proxy != nil { pad.finishLocalDrag(nil) }
         if visible && !pad.inDialog && pad.drag.source == nil { dismiss(deactivate: false) }
     }
 
@@ -91,6 +92,7 @@ import PadCore
     func position() {
         guard let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) })
             ?? NSScreen.main else { return }
+        pad.shade.update(for: screen)
         let frame = screen.frame, safe = screen.visibleFrame
         pad.safe = NSEdgeInsets(top: max(frame.maxY - safe.maxY, screen.safeAreaInsets.top),
                                 left: safe.minX - frame.minX, bottom: max(8, safe.minY - frame.minY),
