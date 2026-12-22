@@ -1,6 +1,47 @@
 import AppKit
 
 extension SmokeCheck {
+    /// Time the work submitted to Core Animation, including drawing the actual
+    /// Retina layers. This is a main-thread benchmark, not a display FPS meter.
+    static func measureDrawing(_ app: App) {
+        let pad = app.pad
+        let list = Catalog.scan()
+        if let (_, legacy) = try? Catalog.legacyLayout(for: list) { pad.layoutState.board = legacy }
+        pad.apply(list)
+        func frame(_ block: () -> Void) -> Double {
+            let t = ProcessInfo.processInfo.systemUptime
+            autoreleasepool {
+                block()
+                app.window.contentView?.layoutSubtreeIfNeeded()
+                app.window.displayIfNeeded()
+                CATransaction.flush()
+            }
+            return (ProcessInfo.processInfo.systemUptime - t) * 1000
+        }
+        func report(_ label: String, _ times: [Double]) {
+            let ordered = times.sorted()
+            guard !times.isEmpty else { return }
+            print(String(format: "%@ n=%d median %.2f ms · max %.2f ms", label, times.count,
+                         ordered[times.count/2], ordered.last!))
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+            report("show grid", [frame { app.present() }])
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+                let pages = pad.pageCount
+                print("apps=\(list.count) pages=\(pages) window=\(app.window.frame.size)")
+                report("first page visits", (1..<pages).map { i in frame { pad.activePage = i; pad.rebuild() } })
+                report("page revisits", (0..<12).map { i in frame { pad.activePage = i % pages; pad.rebuild() } })
+                report("search changes", ["a","ap","app","ap","a","","m","ma","mac","ma","m",""].map { s in
+                    frame { pad.search.stringValue = s; pad.searchChanged() }
+                })
+                report("prepare again", (0..<8).map { _ in frame { pad.prepare() } })
+                app.dismiss()
+                fflush(stdout)
+                exit(0)
+            }
+        }
+    }
+
     /// Measure synchronous main-thread work in a hidden window. No user layout writes.
     static func benchmark() {
         let clock = { ProcessInfo.processInfo.systemUptime }

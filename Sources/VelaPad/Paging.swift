@@ -32,13 +32,7 @@ extension LauncherView {
                 activePage = target
                 let tiles = pageItems()
                 activePage = current
-                for (i, tile) in tiles.enumerated() {
-                    let cell = TileView(tile: tile, owner: self, frame: frameForSlot(i))
-                    cell.editing = editing
-                    cell.progress = transfers[tile.id]
-                    cell.setAccessibilityElement(false)
-                    motion.neighbor.addSubview(cell)
-                }
+                _ = self.tiles(tiles, on: motion.neighbor, preview: true)
             }
         }
         let shift = motion.gesture.offset(width: width, hasNeighbor: possible)
@@ -81,6 +75,7 @@ extension LauncherView {
     func resetSlide() {
         guard let old = slide else { return }
         slide = nil
+        old.neighbor.subviews = []
         old.neighbor.removeFromSuperview()
         deck.layer?.removeAnimation(forKey: "position")
         deck.setFrameOrigin(.zero)

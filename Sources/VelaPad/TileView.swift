@@ -32,10 +32,10 @@ final class TileView: NSView {
     let label: String
     let icons: [NSImage]
     let removable: Bool
-    var selected = false { didSet { needsDisplay = true } }
-    var dropTarget = false { didSet { needsDisplay = true } }
-    var editing = false { didSet { updateAnimation() } }
-    var progress: Progress? { didSet { needsDisplay = true } }
+    var selected = false { didSet { if selected != oldValue { needsDisplay = true } } }
+    var dropTarget = false { didSet { if dropTarget != oldValue { needsDisplay = true } } }
+    var editing = false { didSet { if editing != oldValue { updateAnimation() } } }
+    var progress: Progress? { didSet { if progress !== oldValue { needsDisplay = true } } }
     weak var owner: LauncherView?
     private var start: NSEvent?
     private var hold: Timer?
@@ -58,6 +58,7 @@ final class TileView: NSView {
         self.removable = !tile.isFolder && owner.apps[tile.id]?.canTrash == true
         super.init(frame: frame)
         wantsLayer = true
+        layerContentsRedrawPolicy = .onSetNeedsDisplay
         toolTip = label
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
@@ -65,6 +66,10 @@ final class TileView: NSView {
     }
 
     required init?(coder: NSCoder) { fatalError() }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        alphaValue == 0 ? nil : super.hitTest(point)
+    }
 
     override func accessibilityPerformPress() -> Bool {
         owner?.activate(tile)

@@ -33,8 +33,10 @@ final class LauncherView: Plane, NSSearchFieldDelegate {
         }
     }
     var pageCount = 1
-    var selected: Int? { didSet { updateSelection() } }
+    var selected: Int? { didSet { if selected != oldValue { updateSelection() } } }
     var cells: [TileView] = []
+    private var reusable: [String: TileView] = [:]
+    private var lastQuery = ""
     var pinnedEdit = false { didSet { updateEditing() } }
     var optionDown = false { didSet { updateEditing() } }
     var editing: Bool { pinnedEdit || optionDown }
@@ -61,7 +63,10 @@ final class LauncherView: Plane, NSSearchFieldDelegate {
     var badges: [String: String] = [:] {
         didSet {
             guard badges != oldValue else { return }
-            for cell in cells { cell.needsDisplay = true }
+            let changed = Set(badges.keys).union(oldValue.keys).filter { badges[$0] != oldValue[$0] }
+            for cell in reusable.values where cell.tile.appIDs.contains(where: changed.contains) {
+                cell.needsDisplay = true
+            }
         }
     }
     var transfers: [String: Progress] = [:]
@@ -123,6 +128,7 @@ final class LauncherView: Plane, NSSearchFieldDelegate {
 
     func apply(_ list: [Application]) {
         guard !list.isEmpty else { return }
+        invalidateTiles()
         let previous = Set(apps.keys)
         apps = Dictionary(uniqueKeysWithValues: list.map { ($0.id, $0) })
         if previous != Set(apps.keys) { undoLayouts.removeAll() }
@@ -138,7 +144,7 @@ final class LauncherView: Plane, NSSearchFieldDelegate {
 
     func markOpened(_ id: String) {
         guard layoutState.markOpened(id) else { return }
-        for cell in cells where cell.tile.appIDs.contains(id) { cell.needsDisplay = true }
+        for cell in reusable.values where cell.tile.appIDs.contains(id) { cell.needsDisplay = true }
         persist()
     }
 
@@ -207,12 +213,15 @@ final class LauncherView: Plane, NSSearchFieldDelegate {
     }
 
     func clearSearch() {
+        lastQuery = ""
         search.stringValue = ""
         resultPage = 0
         selected = nil
     }
 
     @objc func searchChanged() {
+        guard lastQuery != search.stringValue || folderID != nil else { return }
+        lastQuery = search.stringValue
         folderID = nil
         resultPage = 0
         selected = searching ? 0 : nil
@@ -351,6 +360,38 @@ final class LauncherView: Plane, NSSearchFieldDelegate {
         return NSRect(x: box.midX - width / 2, y: box.midY - height / 2, width: width, height: height).integral
     }
 
+    func invalidateTiles() {
+        resetSlide()
+        for cell in reusable.values { cell.removeFromSuperview() }
+        reusable.removeAll(keepingCapacity: true)
+    }
+
+    // Keep layer contents attached between visits. Rebuilding the entire view
+    // hierarchy makes AppKit render every icon and text shadow on each keystroke.
+    func tiles(_ items: [Tile], on surface: Plane, preview: Bool) -> [TileView] {
+        items.enumerated().map { i, item in
+            let frame = frameForSlot(i)
+            let cell: TileView
+            if let cached = reusable[item.id], cached.tile == item {
+                cell = cached
+                if frame.size != cell.frame.size { cell.needsDisplay = true }
+                if frame != cell.frame { cell.frame = frame }
+            } else {
+                reusable[item.id]?.removeFromSuperview()
+                cell = TileView(tile: item, owner: self, frame: frame)
+                reusable[item.id] = cell
+            }
+            if cell.superview !== surface { surface.addSubview(cell) }
+            cell.setAccessibilityElement(!preview)
+            cell.selected = !preview && selected == i
+            cell.editing = editing
+            cell.progress = transfers[item.id]
+            let alpha: CGFloat = item.id == drag.source ? 0.22 : 1
+            if cell.alphaValue != alpha { cell.alphaValue = alpha }
+            return cell
+        }
+    }
+
     func rebuild(transition: Int = 0, zoom: Bool = false) {
         guard bounds.width > 0 else { return }
         for view in [panel, viewport, titleField, dots] { view.layer?.removeAnimation(forKey: "folderOpen") }
@@ -365,26 +406,39 @@ final class LauncherView: Plane, NSSearchFieldDelegate {
             animation.timingFunction = CAMediaTimingFunction(name: .easeOut)
             deck.layer?.add(animation, forKey: "page")
         }
-        deck.subviews = []
-        cells = items.enumerated().map { i, item in
-            let cell = TileView(tile: item, owner: self, frame: frameForSlot(i))
-            cell.editing = editing
-            cell.progress = transfers[item.id]
-            cell.alphaValue = item.id == drag.source ? 0.22 : 1
-            deck.addSubview(cell)
-            return cell
+        let visible = Set(items.map(\.id))
+        for cell in cells where !visible.contains(cell.tile.id) {
+            cell.alphaValue = 0
+            cell.editing = false
+            cell.dropTarget = false
+            cell.setAccessibilityElement(false)
+        }
+        cells = tiles(items, on: deck, preview: false)
+        if reusable.count > 164 {
+            let unused = reusable.keys.filter { !visible.contains($0) }.prefix(reusable.count - 140)
+            for id in unused { reusable.removeValue(forKey: id)?.removeFromSuperview() }
         }
         if let selected, !cells.indices.contains(selected) { self.selected = cells.isEmpty ? nil : 0 }
         updateSelection()
         message.isHidden = !items.isEmpty || drag.source != nil
         message.stringValue = searching ? tr("No results", "Ничего не найдено") : tr("Looking for apps…", "Поиск приложений…")
-        dots.subviews = []
+        if dots.subviews.count != pageCount { dots.subviews = [] }
         let step = min(22.0, grid.width / CGFloat(pageCount))
         let y = folderID == nil ? min(grid.maxY + 8, bounds.height - safe.bottom - 27) : grid.maxY + 7
         dots.frame = NSRect(x: grid.midX - step * CGFloat(pageCount) / 2, y: y,
                             width: step * CGFloat(pageCount), height: 30)
         for i in 0..<pageCount {
-            let dot = PageDot(frame: NSRect(x: CGFloat(i) * step, y: 0, width: step, height: 30))
+            let frame = NSRect(x: CGFloat(i) * step, y: 0, width: step, height: 30)
+            if dots.subviews.indices.contains(i), let dot = dots.subviews[i] as? PageDot {
+                if dot.frame != frame { dot.frame = frame }
+                if dot.active != (i == activePage) {
+                    dot.active = i == activePage
+                    dot.setAccessibilityValue(dot.active ? 1 : 0)
+                    dot.needsDisplay = true
+                }
+                continue
+            }
+            let dot = PageDot(frame: frame)
             dot.active = activePage == i
             dot.tag = i
             dot.target = self

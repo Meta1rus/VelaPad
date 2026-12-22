@@ -13,7 +13,8 @@ import PadCore
     private let scanQueue = DispatchQueue(label: "VelaPad.catalog", qos: .userInitiated)
     private var pendingURLs: [URL] = []
     private var ready = false
-    private let checkingWindow = CommandLine.arguments.contains("--check-gesture-window")
+    private let benchmarkWindow = CommandLine.arguments.contains("--benchmark-window")
+    private var checkingWindow: Bool { benchmarkWindow || CommandLine.arguments.contains("--check-gesture-window") }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         window.delegate = self
@@ -38,7 +39,10 @@ import PadCore
             pad.storeURL = nil
             ready = true
             activation.owner = self
-            DispatchQueue.main.async { SmokeCheck.gestureWindow(self) }
+            DispatchQueue.main.async {
+                if self.benchmarkWindow { SmokeCheck.measureDrawing(self) }
+                else { SmokeCheck.gestureWindow(self) }
+            }
             return
         }
         do { pad.layoutState = try SavedLayout.read() }

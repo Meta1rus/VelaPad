@@ -54,6 +54,9 @@ import PadCore
         view.showTransfers([])
         precondition(view.pending.isEmpty && view.layoutState == initial)
         if view.pageCount > 1 {
+            let first = view.cells[0]
+            view.prepare()
+            precondition(view.cells[0] === first)
             view.followSwipe(delta: -260, time: 0.1)
             precondition(view.activePage == 0 && view.deck.frame.minX < 0)
             view.finishSwipe(at: 0.15, cancelled: true)
@@ -61,7 +64,9 @@ import PadCore
             view.followSwipe(delta: -290, time: 1)
             view.finishSwipe(at: 1.1, cancelled: false)
             precondition(view.activePage == 1 && view.slide == nil)
+            precondition(first.alphaValue == 0 && first.hitTest(first.frame.origin) == nil)
             view.turn(to: 0)
+            precondition(view.cells[0] === first && first.alphaValue == 1)
             let arrow = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command,
                                          timestamp: 0, windowNumber: window.windowNumber, context: nil,
                                          characters: "", charactersIgnoringModifiers: "", isARepeat: false,
