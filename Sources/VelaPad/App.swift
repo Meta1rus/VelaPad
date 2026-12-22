@@ -17,7 +17,8 @@ import PadCore
     private var pendingURLs: [URL] = []
     private var ready = false
     private let benchmarkWindow = CommandLine.arguments.contains("--benchmark-window")
-    private var checkingWindow: Bool { benchmarkWindow || CommandLine.arguments.contains("--check-gesture-window") }
+    private let checkRefresh = CommandLine.arguments.contains("--check-refresh")
+    private var checkingWindow: Bool { benchmarkWindow || checkRefresh || CommandLine.arguments.contains("--check-gesture-window") }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         window.delegate = self
@@ -45,7 +46,8 @@ import PadCore
             ready = true
             activation.owner = self
             DispatchQueue.main.async {
-                if self.benchmarkWindow { SmokeCheck.measureDrawing(self) }
+                if self.checkRefresh { RefreshCheck.start(self) }
+                else if self.benchmarkWindow { SmokeCheck.measureDrawing(self) }
                 else { SmokeCheck.gestureWindow(self) }
             }
             return
