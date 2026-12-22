@@ -47,7 +47,12 @@ final class PadWindow: NSPanel {
 
 extension LauncherView {
     override func scrollWheel(with event: NSEvent) {
-        guard event.momentumPhase.isEmpty, drag.source == nil else { return }
+        guard drag.source == nil else { return }
+        if event.phase == .ended || event.phase == .cancelled {
+            finishSwipe(at: event.timestamp, cancelled: event.phase == .cancelled)
+            return
+        }
+        guard event.momentumPhase.isEmpty else { return }
         let dx = event.scrollingDeltaX, dy = event.scrollingDeltaY
         let now = event.timestamp
         if event.phase == .began || now - scroll.last > 0.26 {
@@ -56,6 +61,12 @@ extension LauncherView {
         }
         scroll.last = now
         guard !scroll.turned else { return }
+        if event.hasPreciseScrollingDeltas, !event.phase.isEmpty,
+           !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+           slide != nil || abs(dx) > abs(dy) {
+            followSwipe(delta: dx, time: now)
+            return
+        }
         let delta = abs(dx) > abs(dy) ? dx : dy
         if delta * scroll.distance < 0 { scroll.distance = 0 }
         scroll.distance += delta
@@ -66,7 +77,7 @@ extension LauncherView {
     }
 
     override func swipe(with event: NSEvent) {
-        if event.deltaX != 0 { turn(to: activePage + (event.deltaX < 0 ? 1 : -1)) }
+        if slide == nil && event.deltaX != 0 { turn(to: activePage + (event.deltaX < 0 ? 1 : -1)) }
     }
 
     override func magnify(with event: NSEvent) {

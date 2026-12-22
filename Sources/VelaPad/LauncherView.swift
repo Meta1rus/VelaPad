@@ -38,6 +38,8 @@ final class LauncherView: Plane, NSSearchFieldDelegate {
     var pinnedEdit = false { didSet { updateEditing() } }
     var optionDown = false { didSet { updateEditing() } }
     var editing: Bool { pinnedEdit || optionDown }
+    var slide: PageSlide?
+    let viewport = Plane()
     let deck = Plane()
     let panel = Plane()
     let search = NSSearchField()
@@ -78,7 +80,10 @@ final class LauncherView: Plane, NSSearchFieldDelegate {
         backdrop.material = .fullScreenUI
         backdrop.blendingMode = .behindWindow
         backdrop.state = .active
-        for view in [backdrop, shade, panel, deck, search, titleField, dots, message] { addSubview(view) }
+        for view in [backdrop, shade, panel, viewport, search, titleField, dots, message] { addSubview(view) }
+        viewport.wantsLayer = true
+        viewport.layer?.masksToBounds = true
+        viewport.addSubview(deck)
         deck.wantsLayer = true
         panel.round(34, fill: NSColor(white: 0.08, alpha: 0.49), border: .white.withAlphaComponent(0.21))
         search.placeholderString = tr("Search", "Поиск")
@@ -262,7 +267,8 @@ final class LauncherView: Plane, NSSearchFieldDelegate {
                       y: available.midY - height / 2 + (folder ? 15 : 8),
                       width: width, height: height).integral
         tileSize = NSSize(width: grid.width / CGFloat(columns), height: grid.height / CGFloat(rows))
-        deck.frame = grid
+        viewport.frame = grid
+        deck.frame = viewport.bounds
         panel.frame = NSRect(x: grid.minX - 25, y: grid.minY - 67, width: grid.width + 50, height: grid.height + 118)
         titleField.frame = NSRect(x: grid.midX - grid.width * 0.39, y: grid.minY - 50,
                                   width: grid.width * 0.78, height: 36)
@@ -279,6 +285,7 @@ final class LauncherView: Plane, NSSearchFieldDelegate {
 
     func rebuild(transition: Int = 0, zoom: Bool = false) {
         guard bounds.width > 0 else { return }
+        resetSlide()
         positionControls()
         let items = pageItems()
         if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion && (transition != 0 || zoom) {

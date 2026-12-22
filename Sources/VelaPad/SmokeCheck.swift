@@ -38,6 +38,14 @@ import PadCore
         view.showTransfers([])
         precondition(view.pending.isEmpty && view.layoutState == initial)
         if view.pageCount > 1 {
+            view.followSwipe(delta: -260, time: 0.1)
+            precondition(view.activePage == 0 && view.deck.frame.minX < 0)
+            view.finishSwipe(at: 0.15, cancelled: true)
+            precondition(view.activePage == 0 && view.slide == nil && view.deck.frame.minX == 0)
+            view.followSwipe(delta: -290, time: 1)
+            view.finishSwipe(at: 1.1, cancelled: false)
+            precondition(view.activePage == 1 && view.slide == nil)
+            view.turn(to: 0)
             let arrow = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command,
                                          timestamp: 0, windowNumber: window.windowNumber, context: nil,
                                          characters: "", charactersIgnoringModifiers: "", isARepeat: false,
@@ -81,7 +89,7 @@ import PadCore
         defer { try? FileManager.default.removeItem(at: temp) }
         let saved = try SavedLayout.read(at: temp)
         precondition(saved == view.layoutState)
-        print("PASS · \(apps.count) apps · \(board.pages.count) pages · keys · transfers · search · group · rename · extract · persistence")
+        print("PASS · \(apps.count) apps · \(board.pages.count) pages · swipe and cancel · keys · transfers · search · group · rename · extract · persistence")
     }
 
     private static func snapshot(_ view: NSView, to directory: String?, name: String) throws {

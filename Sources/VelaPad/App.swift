@@ -165,6 +165,7 @@ import PadCore
         guard visible else { return }
         visible = false
         dockBadges.stop(on: pad)
+        pad.resetSlide()
         pad.finishRename()
         if pad.drag.source == nil { pad.persist() }
         window.orderOut(nil)
