@@ -35,6 +35,24 @@ extension SmokeCheck {
                     frame { pad.search.stringValue = s; pad.searchChanged() }
                 })
                 report("prepare again", (0..<8).map { _ in frame { pad.prepare() } })
+                if pages > 1 {
+                    let start = pad.activePage
+                    let delta: CGFloat = start > 0 ? 85 : -85
+                    var previews = [Double]()
+                    for _ in 0..<8 {
+                        previews.append(frame { pad.followSwipe(delta: delta, time: 0.1) })
+                        precondition(pad.slide?.destination == start + (delta > 0 ? -1 : 1))
+                        _ = frame { pad.resetSlide() }
+                        precondition(pad.activePage == start)
+                    }
+                    report("swipe previews", previews)
+                    let sign: CGFloat = delta > 0 ? 1 : -1
+                    report("swipe movement", (1...24).map { i in frame {
+                        pad.followSwipe(delta: sign * (i > 12 ? -11.9 : 13.1), time: Double(i) / 120)
+                    } })
+                    _ = frame { pad.resetSlide() }
+                    precondition(pad.activePage == start)
+                }
                 app.dismiss()
                 fflush(stdout)
                 exit(0)

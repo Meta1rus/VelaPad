@@ -60,14 +60,33 @@ import PadCore
             precondition(view.cells[0] === first)
             view.followSwipe(delta: -260, time: 0.1)
             precondition(view.activePage == 0 && view.deck.frame.minX < 0)
+            let next = view.slide!.preview[0]
+            precondition(next.superview === view.deck && next.alphaValue == 1)
+            let pixels = view.deck.frame.minX * window.backingScaleFactor
+            precondition(abs(pixels.rounded() - pixels) < 0.001)
+            precondition(next.frame.minX >= view.viewport.bounds.width)
+            precondition(view.viewport.convert(next.bounds, from: next).intersects(view.viewport.bounds))
+            view.followSwipe(delta: 380, time: 0.12)
+            precondition(view.slide?.preview.isEmpty == true && next.alphaValue == 0)
+            precondition(view.deck.bounds == view.viewport.bounds && view.deck.frame.minX > 0)
             view.finishSwipe(at: 0.15, cancelled: true)
             precondition(view.activePage == 0 && view.slide == nil && view.deck.frame.minX == 0)
             view.followSwipe(delta: -290, time: 1)
             view.finishSwipe(at: 1.1, cancelled: false)
             precondition(view.activePage == 1 && view.slide == nil)
+            precondition(view.cells.first === next && next.frame == view.frameForSlot(0))
             precondition(first.alphaValue == 0 && first.hitTest(first.frame.origin) == nil)
-            view.turn(to: 0)
+            view.followSwipe(delta: 290, time: 1.2)
+            precondition(view.slide?.preview.first === first && first.frame.maxX < 0)
+            let left = view.viewport.convert(first.bounds, from: first)
+            let right = view.viewport.convert(next.bounds, from: next)
+            precondition(abs((right.minX - left.minX) - view.viewport.bounds.width) < 0.5)
+            precondition(right.minX > view.frameForSlot(0).minX)
+            view.finishSwipe(at: 1.3, cancelled: false)
+            precondition(view.deck.frame == view.viewport.bounds && view.deck.bounds == view.viewport.bounds)
+            precondition(view.activePage == 0 && view.slide == nil && next.alphaValue == 0)
             precondition(view.cells[0] === first && first.alphaValue == 1)
+            print("PASS · cached swipe previews · reverse at edge · cancel · settle both ways")
             let arrow = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command,
                                          timestamp: 0, windowNumber: window.windowNumber, context: nil,
                                          characters: "", charactersIgnoringModifiers: "", isARepeat: false,
@@ -251,12 +270,28 @@ extension SmokeCheck {
                 exit(0)
             }
             guard app.pad.pageCount > 1 else { checkClose(); return }
+            let first = app.pad.cells[0]
             app.pad.followSwipe(delta: -310, time: 0.5)
+            guard let preview = app.pad.slide?.preview.first,
+                  preview.superview === app.pad.deck, preview.alphaValue == 1,
+                  !preview.visibleRect.isEmpty else { fail("preview clipped") }
             app.pad.finishSwipe(at: 0.55, cancelled: false)
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) {
                 guard app.pad.activePage == 1, app.pad.slide == nil,
                       abs(app.pad.deck.frame.minX) < 0.01 else { fail("visible swipe did not settle") }
-                checkClose()
+                guard app.pad.cells.first === preview else { fail("preview was recreated") }
+                app.pad.followSwipe(delta: 310, time: 1.2)
+                guard app.pad.slide?.preview.first === first,
+                      app.pad.viewport.convert(preview.bounds, from: preview).minX > 0
+                else { fail("reverse preview misplaced") }
+                app.pad.finishSwipe(at: 1.25, cancelled: false)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) {
+                    guard app.pad.activePage == 0, app.pad.slide == nil,
+                          app.pad.cells.first === first, preview.alphaValue == 0,
+                          app.pad.deck.bounds == app.pad.viewport.bounds,
+                          app.pad.deck.frame == app.pad.viewport.bounds else { fail("reverse did not settle") }
+                    checkClose()
+                }
             }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { verify() }

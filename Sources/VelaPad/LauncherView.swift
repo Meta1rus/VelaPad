@@ -395,9 +395,10 @@ final class LauncherView: Plane, NSSearchFieldDelegate {
 
     // Keep layer contents attached between visits. Rebuilding the entire view
     // hierarchy makes AppKit render every icon and text shadow on each keystroke.
-    func tiles(_ items: [Tile], on surface: Plane, preview: Bool) -> [TileView] {
-        items.enumerated().map { i, item in
-            let frame = frameForSlot(i)
+    func tiles(_ items: [Tile], previewOffset: CGFloat = 0) -> [TileView] {
+        let preview = previewOffset != 0
+        return items.enumerated().map { i, item in
+            let frame = frameForSlot(i).offsetBy(dx: previewOffset, dy: 0)
             let cell: TileView
             if let cached = reusable[item.id], cached.tile == item {
                 cell = cached
@@ -408,7 +409,7 @@ final class LauncherView: Plane, NSSearchFieldDelegate {
                 cell = TileView(tile: item, owner: self, frame: frame)
                 reusable[item.id] = cell
             }
-            if cell.superview !== surface { surface.addSubview(cell) }
+            if cell.superview !== deck { deck.addSubview(cell) }
             cell.setAccessibilityElement(!preview)
             cell.selected = !preview && selected == i
             cell.editing = editing
@@ -440,7 +441,7 @@ final class LauncherView: Plane, NSSearchFieldDelegate {
             cell.dropTarget = false
             cell.setAccessibilityElement(false)
         }
-        cells = tiles(items, on: deck, preview: false)
+        cells = tiles(items)
         if reusable.count > 164 {
             let unused = reusable.keys.filter { !visible.contains($0) }.prefix(reusable.count - 140)
             for id in unused { reusable.removeValue(forKey: id)?.removeFromSuperview() }
