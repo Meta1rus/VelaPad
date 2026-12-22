@@ -87,7 +87,7 @@ extension LauncherView {
         let text = event.charactersIgnoringModifiers?.lowercased()
         if cmd && (key == 13 || key == 4) { close(); return true }
         if cmd && key == 43 { showSettings(); return true }
-        if cmd && key == 15 { cache.clear(); refresh(); return true }
+        if cmd && key == 15 { refreshIcons(); return true }
         if titleField.currentEditor() != nil {
             if key == 53 {
                 titleField.stringValue = folderID.flatMap { layoutState.board.tile($0)?.title } ?? ""

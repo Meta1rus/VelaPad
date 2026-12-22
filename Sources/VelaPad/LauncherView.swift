@@ -148,17 +148,17 @@ final class LauncherView: Plane, NSSearchFieldDelegate {
         let icons = visible + closest.flatMap { $0.children.dropFirst(9) }
         cache.warm(icons.prefix(tileLimit).compactMap { apps[$0] })
         rebuild()
-        let neighbors = nearby.dropFirst().prefix(2).flatMap { page in
+        let neighbors = nearby.prefix(3).flatMap { page in
             pages[page].enumerated().map { ($0.offset, $0.element) }
         }
         let inFolders = members.prefix(tileLimit).enumerated().map { ($0.offset % Board.capacity, Tile($0.element)) }
-        preloadNext((neighbors + inFolders)[...], delay: 0.3)
+        preloadNext((neighbors + inFolders)[...], delay: 0.18)
         persist()
     }
 
-    // Prime the two closest pages, then folder members used by search. Work
+    // Prime the active page and its neighbors, then folder members used by search. Work
     // one tile at a time and yield to any interaction with the grid.
-    private func preloadNext(_ queue: ArraySlice<(Int, Tile)>, delay: Double = 0.009) {
+    private func preloadNext(_ queue: ArraySlice<(Int, Tile)>, delay: Double = 0.007) {
         guard let (index, item) = queue.first else { preload = nil; return }
         let work = DispatchWorkItem { [weak self] in
             guard let self else { return }
@@ -167,7 +167,11 @@ final class LauncherView: Plane, NSSearchFieldDelegate {
                   self.drag.source == nil, !self.inDialog, !self.editing,
                   self.reusable.count < self.tileLimit else { return }
             let current = item.isFolder ? self.layoutState.board.tile(item.id) == item : self.apps[item.id] != nil
-            if self.reusable[item.id] == nil && current {
+            if let cell = self.reusable[item.id], cell.tile == item {
+                // A background launch can prepare the first page before the
+                // first pinch. An already visible page simply reuses its image.
+                cell.prepareArtwork()
+            } else if current && self.reusable[item.id] == nil {
                 let cell = TileView(tile: item, owner: self, frame: self.frameForSlot(index))
                 cell.alphaValue = 0
                 cell.setAccessibilityElement(false)
@@ -185,6 +189,12 @@ final class LauncherView: Plane, NSSearchFieldDelegate {
         guard layoutState.markOpened(id) else { return }
         for cell in reusable.values where cell.tile.appIDs.contains(id) { cell.invalidateArtwork() }
         persist()
+    }
+
+    func refreshIcons() {
+        cache.clear()
+        for cell in reusable.values { cell.invalidateArtwork() }
+        refresh()
     }
 
     func persist() {
@@ -283,7 +293,7 @@ final class LauncherView: Plane, NSSearchFieldDelegate {
 
     func clearSearch() {
         lastQuery = ""
-        search.stringValue = ""
+        if searching { search.stringValue = "" }
         resultPage = 0
         selected = nil
     }
@@ -306,7 +316,7 @@ final class LauncherView: Plane, NSSearchFieldDelegate {
     }
 
     func finishRename() {
-        guard let id = folderID else { return }
+        guard let id = folderID, titleField.stringValue != layoutState.board.tile(id)?.title else { return }
         change { $0.rename(id, to: titleField.stringValue) }
         titleField.stringValue = layoutState.board.tile(id)?.title ?? ""
     }
@@ -459,10 +469,11 @@ final class LauncherView: Plane, NSSearchFieldDelegate {
                 reusable[item.id] = cell
             }
             if cell.superview !== deck { deck.addSubview(cell) }
-            cell.setAccessibilityElement(!preview)
+            let accessible = !preview
+            if cell.isAccessibilityElement() != accessible { cell.setAccessibilityElement(accessible) }
             cell.selected = !preview && selected == i
             cell.editing = editing
-            cell.progress = transfers[item.id]
+            if cell.progress !== transfers[item.id] { cell.progress = transfers[item.id] }
             let alpha: CGFloat = item.id == drag.source ? 0.22 : 1
             if cell.alphaValue != alpha { cell.alphaValue = alpha }
             return cell
@@ -508,8 +519,10 @@ final class LauncherView: Plane, NSSearchFieldDelegate {
         if let selected, !cells.indices.contains(selected) { self.selected = cells.isEmpty ? nil : 0 }
         updateSelection()
         message.isHidden = !items.isEmpty || drag.source != nil
-        message.stringValue = searching ? tr("No results", "Ничего не найдено") : tr("Looking for apps…", "Поиск приложений…")
-        if dots.subviews.count != pageCount { dots.subviews = [] }
+        if !message.isHidden {
+            message.stringValue = searching ? tr("No results", "Ничего не найдено") : tr("Looking for apps…", "Поиск приложений…")
+        }
+        for dot in dots.subviews.dropFirst(pageCount) where !dot.isHidden { dot.isHidden = true }
         let step = min(22.0, grid.width / CGFloat(pageCount))
         let y = folderID == nil ? min(grid.maxY + 8, bounds.height - safe.bottom - 27) : grid.maxY + 7
         dots.frame = NSRect(x: grid.midX - step * CGFloat(pageCount) / 2, y: y,
@@ -517,6 +530,7 @@ final class LauncherView: Plane, NSSearchFieldDelegate {
         for i in 0..<pageCount {
             let frame = NSRect(x: CGFloat(i) * step, y: 0, width: step, height: 30)
             if dots.subviews.indices.contains(i), let dot = dots.subviews[i] as? PageDot {
+                if dot.isHidden { dot.isHidden = false }
                 if dot.frame != frame { dot.frame = frame }
                 if dot.active != (i == activePage) {
                     dot.active = i == activePage

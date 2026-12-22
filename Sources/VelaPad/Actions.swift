@@ -175,7 +175,7 @@ extension LauncherView {
         menu.addItem(ActionItem(pinnedEdit ? tr("Done", "Готово") : tr("Edit apps", "Изменить расположение")) {
             self.pinnedEdit.toggle()
         })
-        menu.addItem(ActionItem(tr("Refresh", "Обновить"), key: "r") { self.cache.clear(); self.refresh() })
+        menu.addItem(ActionItem(tr("Refresh", "Обновить"), key: "r") { self.refreshIcons() })
         if tile == nil { addLayoutCommands(to: menu) }
         menu.addItem(ActionItem(tr("Settings…", "Настройки…"), key: ",") { self.showSettings() })
         menu.addItem(ActionItem(tr("Close", "Закрыть")) { self.close() })

@@ -70,7 +70,7 @@ import PadCore
             first.selected = false
             first.prepareArtwork()
             precondition(TileView.paintCount == paints)
-            first.invalidateArtwork()
+            view.refreshIcons()
             first.prepareArtwork()
             precondition(TileView.paintCount == paints + 1)
             print("PASS · selection, drop target and editing reuse artwork · explicit refresh repaints")

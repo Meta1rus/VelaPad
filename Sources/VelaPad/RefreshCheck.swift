@@ -45,7 +45,7 @@ import AppKit
     @objc private func tick(_ link: CADisplayLink) {
         let now = CACurrentMediaTime()
         defer { synchronous = (CACurrentMediaTime() - now) * 1000 }
-        if started == 0 { previous = now; started = now; return }
+        if started == 0 { previous = now; started = now; lastPaints = TileView.paintCount; return }
         let elapsed = now - started
         let pad = app.pad
         let duration = 0.72
