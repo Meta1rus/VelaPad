@@ -5,7 +5,7 @@ import PadCore
 // Foundation file progress can also be paused or resumed if the publisher allows it.
 @MainActor final class InstallMonitor {
     private weak var app: App?
-    private var sources: [DispatchSourceFileSystemObject] = []
+    private let observer = AppFolderObserver()
     private var subscribers: [Any] = []
     private var operations: [UUID: Progress] = [:]
     private var tick: Timer?
@@ -31,18 +31,8 @@ import PadCore
     }
 
     func observeDirectories() {
-        sources.forEach { $0.cancel() }
-        sources.removeAll()
-        for directory in Catalog.installRoots + [Catalog.downloads].compactMap({ $0 }) {
-            let fd = open(directory.path, O_EVTONLY)
-            if fd >= 0 {
-                let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: fd,
-                    eventMask: [.write, .rename, .delete, .extend], queue: .main)
-                source.setEventHandler { [weak self] in self?.scheduleScan() }
-                source.setCancelHandler { Darwin.close(fd) }
-                source.resume()
-                sources.append(source)
-            }
+        observer.start(Catalog.installRoots + [Catalog.downloads].compactMap { $0 }) { [weak self] in
+            self?.app?.rescan()
         }
     }
 
@@ -100,10 +90,9 @@ import PadCore
         }
         tick?.invalidate()
         refresh?.cancel()
-        sources.forEach { $0.cancel() }
+        observer.stop()
         subscribers.forEach { Progress.removeSubscriber($0) }
         subscribers.removeAll()
-        sources.removeAll()
     }
 }
 

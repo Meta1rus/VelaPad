@@ -1,6 +1,40 @@
 import AppKit
 
 extension SmokeCheck {
+    static func watchFixture() throws {
+        let files = FileManager.default
+        let unique = UUID().uuidString
+        let root = files.temporaryDirectory.resolvingSymlinksInPath().appending(path: "VelaPad-\(unique)")
+        try files.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? files.removeItem(at: root) }
+        let source = root.appending(path: "New.app.download", directoryHint: .isDirectory)
+        let ready = root.appending(path: "New.app", directoryHint: .isDirectory)
+        let id = "io.github.Meta1rus.VelaPad.fixture." + unique
+        try makeFixture(at: source, id: id)
+        let observer = AppFolderObserver()
+        var found = false
+        var callbacks = 0
+        observer.start([root]) {
+            callbacks += 1
+            found = Catalog.scan(directories: [], downloadFolder: root).contains { $0.id == id }
+        }
+        defer { observer.stop() }
+        func awaitChange(_ expected: Bool) throws {
+            let deadline = Date().addingTimeInterval(6)
+            while found != expected && Date() < deadline {
+                RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+            }
+            guard found == expected else { throw CocoaError(.fileReadUnknown) }
+        }
+        let started = Date()
+        try files.moveItem(at: source, to: ready)
+        try awaitChange(true)
+        let delay = Date().timeIntervalSince(started)
+        try files.moveItem(at: ready, to: source)
+        try awaitChange(false)
+        print(String(format: "PASS · filesystem added app in %.2fs and noticed removal · %d callbacks", delay, callbacks))
+    }
+
     /// An inert, uniquely named package for local filesystem checks. Never launched.
     static func makeFixture(at url: URL, id: String) throws {
         let files = FileManager.default

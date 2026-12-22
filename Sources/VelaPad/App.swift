@@ -9,7 +9,10 @@ import PadCore
     let window = PadWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 680),
                            styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
     var visible = false
-    private var scanVersion = 0
+    private var scanning = false
+    private var scanAgain = false
+    private var lastScan = -Double.infinity
+    private var deferredScan: DispatchWorkItem?
     private let scanQueue = DispatchQueue(label: "VelaPad.catalog", qos: .userInitiated)
     private var pendingURLs: [URL] = []
     private var ready = false
@@ -64,18 +67,28 @@ import PadCore
     }
 
     func rescan() {
-        scanVersion += 1
-        let version = scanVersion
+        deferredScan?.cancel()
+        if scanning { scanAgain = true; return }
+        if pad.drag.source != nil || pad.inDialog || pad.slide != nil {
+            let retry = DispatchWorkItem { [weak self] in self?.rescan() }
+            deferredScan = retry
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45, execute: retry)
+            return
+        }
+        scanning = true
+        scanAgain = false
         let extras = pad.layoutState.extras
         let downloads = Catalog.downloads
         scanQueue.async { [weak self] in
             let scanned = Catalog.scan(extras: extras, downloadFolder: downloads)
             DispatchQueue.main.async { [weak self] in
-                guard let self, self.scanVersion == version else { return }
-                if self.pad.drag.source != nil || self.pad.inDialog {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.rescan() }
+                guard let self else { return }
+                self.scanning = false
+                if self.scanAgain || self.pad.drag.source != nil || self.pad.inDialog || self.pad.slide != nil {
+                    self.rescan()
                     return
                 }
+                self.lastScan = ProcessInfo.processInfo.systemUptime
                 if self.pad.apps != Dictionary(uniqueKeysWithValues: scanned.map { ($0.id, $0) }) {
                     self.pad.apply(scanned)
                     if self.visible { self.dockBadges.start(on: self.pad) }
@@ -141,7 +154,7 @@ import PadCore
         pad.prepare()
         if !checkingWindow {
             dockBadges.start(on: pad)
-            rescan()
+            if ProcessInfo.processInfo.systemUptime - lastScan > 20 { rescan() }
         }
         NSApp.unhide(nil)
         window.alphaValue = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 1 : 0
