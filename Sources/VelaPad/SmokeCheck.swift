@@ -1,9 +1,46 @@
 import AppKit
+import Carbon.HIToolbox
 import PadCore
 
 // Run without activating the window, touching the user's layout or opening any application.
 @MainActor enum SmokeCheck {
+    // Send only to our own Carbon target. Never synthesize keystrokes in another app.
+    static func f4Window(_ app: App) {
+        app.activation.installKeyHandler()
+        guard app.activation.registerF4() else {
+            print("F4 unavailable. Check for another instance of VelaPad.")
+            exit(1)
+        }
+        app.pad.apply(Catalog.scan())
+        func press() {
+            var event: EventRef?
+            var key = EventHotKeyID(signature: 0x56454C41, id: 2)
+            let status = CreateEvent(nil, OSType(kEventClassKeyboard), UInt32(kEventHotKeyPressed),
+                                     GetCurrentEventTime(), 0, &event)
+            guard status == noErr, let event else { exit(1) }
+            defer { ReleaseEvent(event) }
+            guard SetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID),
+                                    MemoryLayout<EventHotKeyID>.size, &key) == noErr,
+                  SendEventToEventTarget(event, GetApplicationEventTarget()) == noErr else { exit(1) }
+        }
+        press()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+            guard app.visible && app.window.isVisible else { exit(1) }
+            press()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                guard !app.visible && !app.window.isVisible else { exit(1) }
+                app.activation.stop()
+                print("PASS · F4 registered · local hot key event opened and closed the window")
+                exit(0)
+            }
+        }
+    }
+
     static func run(export: String?) throws {
+        precondition(Activation.primaryIndices == [0, 2, 3, 4])
+        precondition(Activation.primaryIndex(1) == 4 && Activation.primaryIndex(99) == 0)
+        for i in Activation.primaryIndices { precondition(Activation.primaryIndex(i) == i) }
+        print("PASS · independent F4 · other shortcut preferences preserved")
         try downloadFixture()
         try backgroundFixture()
         let apps = Catalog.scan()

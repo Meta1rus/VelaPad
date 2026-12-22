@@ -16,6 +16,7 @@ import ServiceManagement
                           tr("Bottom right", "Справа внизу")]
     weak var owner: App?
     private var hotKey: EventHotKeyRef?
+    private var f4Key: EventHotKeyRef?
     private var handler: EventHandlerRef?
     private var cornerTimer: Timer?
     private var cornerSince: TimeInterval?
@@ -32,7 +33,14 @@ import ServiceManagement
     private var fallbackContact = false
     private var suspended: Bool { sleeping || inactiveSession || screensAsleep }
 
-    private var shortcutIndex: Int { UserDefaults.standard.integer(forKey: "shortcut") }
+    // Keep the stored popup indices stable for installations that used F4 as their only shortcut.
+    static var primaryIndices: [Int] { shortcuts.indices.filter { shortcuts[$0].key != kVK_F4 } }
+    static func primaryIndex(_ saved: Int) -> Int {
+        guard shortcuts.indices.contains(saved) else { return 0 }
+        return shortcuts[saved].key == kVK_F4 ? shortcuts.count - 1 : saved
+    }
+    private var shortcutIndex: Int { Self.primaryIndex(UserDefaults.standard.integer(forKey: "shortcut")) }
+    private var useF4: Bool { UserDefaults.standard.object(forKey: "openWithF4") as? Bool ?? true }
     private var cornerIndex: Int { UserDefaults.standard.integer(forKey: "corner") }
     private var gestures: Bool { UserDefaults.standard.bool(forKey: "pinch") }
 
@@ -40,6 +48,11 @@ import ServiceManagement
         owner = app
         UserDefaults.standard.register(defaults: ["pinch": true])
         watchWorkspace()
+        installKeyHandler()
+        configure()
+    }
+
+    func installKeyHandler() {
         var type = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
         let context = Unmanaged.passUnretained(self).toOpaque()
         InstallEventHandler(GetApplicationEventTarget(), { _, event, context -> OSStatus in
@@ -48,18 +61,28 @@ import ServiceManagement
             let status = GetEventParameter(event, EventParamName(kEventParamDirectObject),
                                            EventParamType(typeEventHotKeyID), nil,
                                            MemoryLayout<EventHotKeyID>.size, nil, &key)
-            guard status == noErr, key.signature == 0x56454C41, key.id == 1 else {
+            guard status == noErr, key.signature == 0x56454C41, key.id == 1 || key.id == 2 else {
                 return OSStatus(eventNotHandledErr)
             }
             let controller = Unmanaged<Activation>.fromOpaque(context).takeUnretainedValue()
             DispatchQueue.main.async { controller.owner?.toggle() }
             return noErr
         }, 1, &type, context, &handler)
-        configure()
+    }
+
+    @discardableResult func registerF4() -> Bool {
+        guard handler != nil else { return false }
+        return RegisterEventHotKey(UInt32(kVK_F4), 0, EventHotKeyID(signature: 0x56454C41, id: 2),
+                                   GetApplicationEventTarget(), 0, &f4Key) == noErr
+    }
+
+    private func releaseShortcuts() {
+        if let hotKey { UnregisterEventHotKey(hotKey); self.hotKey = nil }
+        if let f4Key { UnregisterEventHotKey(f4Key); self.f4Key = nil }
     }
 
     func stop() {
-        if let hotKey { UnregisterEventHotKey(hotKey); self.hotKey = nil }
+        releaseShortcuts()
         if let handler { RemoveEventHandler(handler); self.handler = nil }
         cornerTimer?.invalidate()
         let center = NSWorkspace.shared.notificationCenter
@@ -99,9 +122,8 @@ import ServiceManagement
     }
 
     private func configure() {
-        if let hotKey { UnregisterEventHotKey(hotKey); self.hotKey = nil }
-        let index = Self.shortcuts.indices.contains(shortcutIndex) ? shortcutIndex : 0
-        let shortcut = Self.shortcuts[index]
+        releaseShortcuts()
+        let shortcut = Self.shortcuts[shortcutIndex]
         if shortcut.key >= 0 {
             let code = RegisterEventHotKey(UInt32(shortcut.key), UInt32(shortcut.modifiers),
                                            EventHotKeyID(signature: 0x56454C41, id: 1),
@@ -111,6 +133,7 @@ import ServiceManagement
                                     "Сочетание занято или недоступно. Выберите другое в настройках VelaPad."))
             }
         }
+        if useF4 { registerF4() }
         cornerTimer?.invalidate()
         if (1...4).contains(cornerIndex) {
             cornerTimer = Timer.scheduledTimer(withTimeInterval: 0.10, repeats: true) { [weak self] _ in
@@ -276,38 +299,53 @@ import ServiceManagement
         badges.frame = NSRect(x: 0, y: 242, width: 364, height: 24)
         badges.state = UserDefaults.standard.bool(forKey: "dockBadges") ? .on : .off
         box.addSubview(badges)
-        let key = popup(tr("Shortcut", "Клавиши"), Self.shortcuts.map(\.name), shortcutIndex, y: 208)
+        let indices = Self.primaryIndices
+        let key = popup(tr("Shortcut", "Клавиши"), indices.map { Self.shortcuts[$0].name },
+                        indices.firstIndex(of: shortcutIndex) ?? 0, y: 208)
         let corner = popup(tr("Hot corner", "Активный угол"), Self.corners, cornerIndex, y: 173)
         let login = NSButton(checkboxWithTitle: tr("Open at login", "Запускать при входе"), target: nil, action: nil)
         login.frame = NSRect(x: 0, y: 139, width: 364, height: 24)
         let registered = SMAppService.mainApp.status == .enabled
         login.state = registered ? .on : .off
         box.addSubview(login)
+        let f4 = NSButton(checkboxWithTitle: tr("Open and close VelaPad with F4",
+                                                 "Открывать и закрывать VelaPad по F4"), target: nil, action: nil)
+        f4.frame = NSRect(x: 0, y: 103, width: 364, height: 24)
+        f4.state = useF4 ? .on : .off
+        box.addSubview(f4)
+        let unavailable = useF4 && f4Key == nil
+        let f4Note = NSTextField(wrappingLabelWithString: unavailable
+            ? tr("F4 is unavailable. Free the key and click Save to retry.",
+                 "F4 занята или недоступна. Освободите клавишу и нажмите «Сохранить» для повторной попытки.")
+            : tr("If the magnifying glass key opens Spotlight, press Fn + F4 to send a function key.",
+                 "Если клавиша с лупой открывает Spotlight, нажмите Fn + F4."))
+        f4Note.textColor = unavailable ? .systemOrange : .secondaryLabelColor
+        f4Note.font = .systemFont(ofSize: 12)
+        f4Note.frame = NSRect(x: 18, y: 43, width: 346, height: 56)
+        box.addSubview(f4Note)
+        let trackpad = NSView(frame: NSRect(x: 0, y: 0, width: 364, height: 320))
         let gesture = NSButton(checkboxWithTitle: tr("Four-finger pinch and spread",
                                                 "Сведение и разведение четырёх пальцев"), target: nil, action: nil)
-        gesture.frame = NSRect(x: 0, y: 111, width: 364, height: 24)
+        gesture.frame = NSRect(x: 0, y: 291, width: 364, height: 24)
         gesture.state = gestures ? .on : .off
-        box.addSubview(gesture)
+        trackpad.addSubview(gesture)
         let mode = !gestures ? tr("Gesture off", "Жест выключен") : Trackpad.shared.running
             ? tr("Trackpad connected", "Трекпад подключён") : tr("AppKit fallback", "Резервный режим AppKit")
         let feedback = NSTextField(labelWithString: mode)
         feedback.font = .systemFont(ofSize: 13, weight: .semibold)
-        feedback.frame = NSRect(x: 18, y: 80, width: 346, height: 22)
-        box.addSubview(feedback)
+        feedback.frame = NSRect(x: 18, y: 256, width: 346, height: 22)
+        trackpad.addSubview(feedback)
         gestureFeedback = feedback
         let hint = NSTextField(wrappingLabelWithString: tr(
             "Test here with your thumb and three fingers. The status above will change without closing this window. Outside settings, pinch opens the grid and spreading closes it.",
             "Для проверки сведите большой и три других пальца, затем разведите их. Строка выше покажет распознанный жест. Вне настроек сведение открывает сетку, а разведение закрывает её."))
         hint.textColor = .secondaryLabelColor
         hint.font = .systemFont(ofSize: 12)
-        hint.frame = NSRect(x: 18, y: 0, width: 346, height: 76)
-        box.addSubview(hint)
-        let options = NSView(frame: NSRect(x: 0, y: 0, width: 364, height: 404))
-        box.setFrameOrigin(NSPoint(x: 0, y: 84))
-        options.addSubview(box)
+        hint.frame = NSRect(x: 18, y: 161, width: 346, height: 88)
+        trackpad.addSubview(hint)
         let note = NSTextField(wrappingLabelWithString: "")
         note.font = .systemFont(ofSize: 12)
-        note.frame = NSRect(x: 18, y: 32, width: 346, height: 50)
+        note.frame = NSRect(x: 18, y: 80, width: 346, height: 72)
         switch Self.appleAppGesture {
         case true:
             note.textColor = .systemOrange
@@ -320,13 +358,13 @@ import ServiceManagement
             note.stringValue = tr("If two launchers appear, turn off the macOS pinch in Trackpad → More Gestures.",
                                   "Если открываются два меню, отключите сведение пальцев в разделе «Трекпад» → «Другие жесты».")
         }
-        options.addSubview(note)
+        trackpad.addSubview(note)
         let system = NSButton(title: tr("Trackpad Settings…", "Настройки трекпада…"),
                               target: self, action: #selector(trackpadSettings))
         system.bezelStyle = .rounded
         system.sizeToFit()
-        system.setFrameOrigin(NSPoint(x: 12, y: 0))
-        options.addSubview(system)
+        system.setFrameOrigin(NSPoint(x: 12, y: 45))
+        trackpad.addSubview(system)
         let tabs = NSTabView(frame: NSRect(x: 0, y: 0, width: 450, height: 456))
         func tab(_ title: String, _ content: NSView) {
             let item = NSTabViewItem(identifier: title)
@@ -338,9 +376,10 @@ import ServiceManagement
             item.view = container
             tabs.addTabViewItem(item)
         }
-        tab(tr("General", "Основные"), options)
+        tab(tr("General", "Основные"), box)
         tab(tr("Appearance", "Оформление"), appearance)
         tab(tr("Hidden apps", "Скрытые"), visibility)
+        tab(tr("Trackpad", "Трекпад"), trackpad)
         dialog.accessoryView = tabs
         dialog.addButton(withTitle: tr("Save", "Сохранить"))
         dialog.addButton(withTitle: tr("Cancel", "Отменить"))
@@ -355,7 +394,8 @@ import ServiceManagement
         }
         UserDefaults.standard.set(badges.state == .on, forKey: "dockBadges")
         if owner.visible { owner.dockBadges.start(on: owner.pad) }
-        UserDefaults.standard.set(key.indexOfSelectedItem, forKey: "shortcut")
+        UserDefaults.standard.set(indices[key.indexOfSelectedItem], forKey: "shortcut")
+        UserDefaults.standard.set(f4.state == .on, forKey: "openWithF4")
         UserDefaults.standard.set(corner.indexOfSelectedItem, forKey: "corner")
         UserDefaults.standard.set(gesture.state == .on, forKey: "pinch")
         configure()

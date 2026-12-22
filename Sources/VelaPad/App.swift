@@ -19,7 +19,8 @@ import PadCore
     private var ready = false
     private let benchmarkWindow = CommandLine.arguments.contains("--benchmark-window")
     private let checkRefresh = CommandLine.arguments.contains("--check-refresh")
-    private var checkingWindow: Bool { benchmarkWindow || checkRefresh || CommandLine.arguments.contains("--check-gesture-window") }
+    private let checkF4 = CommandLine.arguments.contains("--check-f4-window")
+    private var checkingWindow: Bool { benchmarkWindow || checkRefresh || checkF4 || CommandLine.arguments.contains("--check-gesture-window") }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         window.delegate = self
@@ -47,7 +48,8 @@ import PadCore
             ready = true
             activation.owner = self
             DispatchQueue.main.async {
-                if self.checkRefresh { RefreshCheck.start(self) }
+                if self.checkF4 { SmokeCheck.f4Window(self) }
+                else if self.checkRefresh { RefreshCheck.start(self) }
                 else if self.benchmarkWindow { SmokeCheck.measureDrawing(self) }
                 else { SmokeCheck.gestureWindow(self) }
             }
