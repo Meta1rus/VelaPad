@@ -42,6 +42,11 @@ extension SmokeCheck {
                     precondition(tile.hitTest(tile.frame.origin) == nil)
                 }
                 print("prepared hidden tiles=\(tiles.count - active.count)")
+                let shared = tiles.compactMap { tile in
+                    tile.layer?.sublayers?.first { $0.name == "thumbnail" }
+                }
+                precondition(shared.allSatisfy { $0.contents != nil && $0.bounds.width > 0 })
+                print("shared icon images=\(shared.count)")
                 report("first page visits", (1..<pages).map { i in frame { pad.activePage = i; pad.rebuild() } })
                 report("page revisits", (0..<12).map { i in frame { pad.activePage = i % pages; pad.rebuild() } })
                 report("search changes", ["a","ap","app","ap","a","","m","ma","mac","ma","m",""].map { s in

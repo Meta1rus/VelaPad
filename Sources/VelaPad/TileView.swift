@@ -2,7 +2,16 @@ import AppKit
 import PadCore
 
 @MainActor final class IconCache {
-    private let cache = NSCache<NSURL, NSImage>()
+    private final class Entry {
+        let image: NSImage
+        let bitmap: CGImage?
+        init(_ image: NSImage, bitmap: CGImage? = nil) {
+            self.image = image
+            self.bitmap = bitmap
+        }
+    }
+
+    private let cache = NSCache<NSURL, Entry>()
     private let queue = DispatchQueue(label: "VelaPad.icon-thumbnails", qos: .utility)
     private var generation = 0
 
@@ -34,7 +43,7 @@ import PadCore
                     DispatchQueue.main.async { [weak self] in
                         guard let self, self.generation == version else { return }
                         let thumbnail = NSImage(cgImage: bitmap, size: NSSize(width: 132, height: 132))
-                        self.cache.setObject(thumbnail, forKey: url as NSURL, cost: size * size * 4)
+                        self.cache.setObject(Entry(thumbnail, bitmap: bitmap), forKey: url as NSURL, cost: size * size * 4)
                     }
                 }
             }
@@ -42,12 +51,14 @@ import PadCore
     }
 
     func image(_ app: Application) -> NSImage {
-        if let hit = cache.object(forKey: app.url as NSURL) { return hit }
+        if let hit = cache.object(forKey: app.url as NSURL) { return hit.image }
         let icon = NSWorkspace.shared.icon(forFile: app.url.resolvingSymlinksInPath().path)
         icon.size = NSSize(width: 128, height: 128)
-        cache.setObject(icon, forKey: app.url as NSURL)
+        cache.setObject(Entry(icon), forKey: app.url as NSURL)
         return icon
     }
+
+    func bitmap(_ app: Application) -> CGImage? { cache.object(forKey: app.url as NSURL)?.bitmap }
 
     func clear() { generation &+= 1; cache.removeAllObjects() }
 }
@@ -85,6 +96,8 @@ final class TileView: NSView {
     }
     private var removeButton: CAShapeLayer?
     private let artwork = CALayer()
+    private var sharedIcon: CALayer?
+    private var renderedSize = NSSize.zero
     private var highlight: CALayer?
     private var artworkDirty = true
     weak var owner: LauncherView?
@@ -148,32 +161,56 @@ final class TileView: NSView {
 
     override func updateLayer() { prepareArtwork() }
 
-    // Keep the original icon and label together through changes of visibility,
-    // column, selection or parent geometry. AppKit may discard a view's backing
-    // store when it is offscreen. The bounded tile pool owns this layer instead.
+    // Reuse the thumbnail pixels directly for ordinary apps. Only the small
+    // text strip needs its own backing store. Dynamic tiles keep a full canvas.
+    private var thumbnail: CGImage? {
+        guard progress == nil, !tile.isFolder, tile.id != "com.apple.iCal",
+              let owner, owner.badges[tile.id] == nil, let app = owner.apps[tile.id] else { return nil }
+        return owner.cache.bitmap(app)
+    }
+
     func prepareArtwork() {
         let scale = window?.backingScaleFactor ?? 1
-        guard artworkDirty || artwork.bounds.size != bounds.size ||
+        guard artworkDirty || renderedSize != bounds.size ||
               artwork.contentsScale != scale || artwork.contents == nil else { return }
+        let icon = thumbnail
+        let top = icon == nil ? 0 : max(0, iconFrame.maxY - 3)
+        let canvas = NSRect(x: 0, y: top, width: bounds.width, height: bounds.height - top)
         let width = Int(ceil(bounds.width * scale))
-        let height = Int(ceil(bounds.height * scale))
+        let height = Int(ceil(canvas.height * scale))
         guard width > 0, height > 0, let bitmap = CGContext(data: nil, width: width,
             height: height, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
             bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
         else { return }
         bitmap.translateBy(x: 0, y: CGFloat(height))
         bitmap.scaleBy(x: scale, y: -scale)
+        bitmap.translateBy(x: 0, y: -top)
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = NSGraphicsContext(cgContext: bitmap, flipped: true)
-        paint()
+        paint(includeIcon: icon == nil)
         NSGraphicsContext.restoreGraphicsState()
         guard let image = bitmap.makeImage() else { return }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        artwork.frame = bounds
+        if let icon {
+            let picture = sharedIcon ?? CALayer()
+            if sharedIcon == nil {
+                picture.name = "thumbnail"
+                layer?.insertSublayer(picture, above: artwork)
+                sharedIcon = picture
+            }
+            picture.frame = iconFrame
+            picture.contentsScale = scale
+            picture.contents = icon
+        } else {
+            sharedIcon?.removeFromSuperlayer()
+            sharedIcon = nil
+        }
+        artwork.frame = canvas
         artwork.contentsScale = scale
         artwork.contents = image
         CATransaction.commit()
+        renderedSize = bounds.size
         artworkDirty = false
     }
 
@@ -295,12 +332,12 @@ final class TileView: NSView {
 
     override func draw(_ dirtyRect: NSRect) { paint() }
 
-    private func paint() {
+    private func paint(includeIcon: Bool = true) {
         Self.paintCount &+= 1
         let rect = iconFrame
         NSGraphicsContext.current?.imageInterpolation = .high
         if tile.isFolder { drawFolder(rect) }
-        else {
+        else if includeIcon {
             icons.first?.draw(in: rect, from: .zero, operation: .sourceOver,
                               fraction: progress == nil ? 1 : 0.54, respectFlipped: true, hints: nil)
         }

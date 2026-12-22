@@ -221,7 +221,7 @@ import PadCore
         // completion harmless. Never keep intercepting clicks while fading.
         window.ignoresMouseEvents = true
         animateGrid(opening: false, resume: true)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12, execute: finish)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { finish() }
     }
 
     func toggle() {
