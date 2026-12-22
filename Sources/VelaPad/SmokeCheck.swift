@@ -117,6 +117,23 @@ import PadCore
         defer { try? FileManager.default.removeItem(at: temp) }
         let saved = try SavedLayout.read(at: temp)
         precondition(saved == view.layoutState)
+        let scratch = FileManager.default.temporaryDirectory.appending(path: "VelaPad-\(UUID())")
+        try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: scratch) }
+        let store = scratch.appending(path: "Layout.json")
+        view.storeURL = store
+        var changed = saved.board
+        if changed.tiles.count > 1 {
+            changed.move(changed.tiles.last!.id, page: 0, slot: 0)
+            try view.replaceGrid(changed, page: 0, backup: true)
+            let copy = try SavedLayout.read(at: SavedLayout.latestBackup(for: store)!)
+            let after = try SavedLayout.read(at: store)
+            precondition(copy == saved && after.board == changed)
+            view.undoChange()
+            let restored = try SavedLayout.read(at: store)
+            precondition(restored == saved)
+            print("PASS · temporary layout import · backup · undo")
+        }
         print("PASS · \(apps.count) apps · \(board.pages.count) pages · swipe and cancel · keys · transfers · search · group · rename · extract · persistence")
     }
 

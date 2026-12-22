@@ -129,6 +129,17 @@ struct SavedLayout: Codable, Equatable {
         URL.applicationSupportDirectory.appending(path: "VelaPad/Layout.json")
     }
 
+    static func backups(for url: URL) -> URL {
+        url.deletingLastPathComponent().appending(path: "Backups", directoryHint: .isDirectory)
+    }
+
+    static func latestBackup(for url: URL) -> URL? {
+        let files = try? FileManager.default.contentsOfDirectory(at: backups(for: url),
+                                                                 includingPropertiesForKeys: nil)
+        return files?.filter { $0.lastPathComponent.hasPrefix("Launchpad-") && $0.pathExtension == "json" }
+            .max { $0.lastPathComponent < $1.lastPathComponent }
+    }
+
     static func read(at url: URL = location) throws -> SavedLayout {
         guard FileManager.default.fileExists(atPath: url.path) else { return SavedLayout() }
         return try JSONDecoder().decode(SavedLayout.self, from: Data(contentsOf: url))

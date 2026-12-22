@@ -180,6 +180,7 @@ import PadCore
         let main = NSMenu()
         let appMenu = NSMenu()
         appMenu.addItem(ActionItem(tr("Settings…", "Настройки…"), key: ",") { [weak self] in self?.settings() })
+        pad.addLayoutCommands(to: appMenu)
         appMenu.addItem(ActionItem(tr("Close", "Закрыть"), key: "w") { [weak self] in self?.dismiss() })
         appMenu.addItem(.separator())
         appMenu.addItem(withTitle: tr("Quit VelaPad", "Завершить VelaPad"),
@@ -203,6 +204,7 @@ import PadCore
     func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
         let menu = NSMenu()
         menu.addItem(ActionItem(tr("Settings…", "Настройки…")) { [weak self] in self?.settings() })
+        pad.addLayoutCommands(to: menu)
         menu.addItem(ActionItem(tr("App Store downloads", "Загрузки App Store")) { [weak self] in
             self?.pad.openStore()
         })

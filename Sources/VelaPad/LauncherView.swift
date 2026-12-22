@@ -67,7 +67,7 @@ final class LauncherView: Plane, NSSearchFieldDelegate {
     var transfers: [String: Progress] = [:]
     var drag = DragState()
     var scroll = ScrollState()
-    private var undoLayouts: [Board] = []
+    private var undoLayouts: [(board: Board, page: Int)] = []
     private var saved: SavedLayout?
     private var lastSize = NSSize.zero
     var inDialog = false
@@ -146,7 +146,7 @@ final class LauncherView: Plane, NSSearchFieldDelegate {
         let before = layoutState.board
         edit(&layoutState.board)
         if before != layoutState.board {
-            undoLayouts.append(before)
+            undoLayouts.append((before, layoutState.page))
             if undoLayouts.count > 30 { undoLayouts.removeFirst() }
         }
         layoutState.page = min(layoutState.page, max(0, layoutState.board.pages.count - 1))
@@ -155,12 +155,36 @@ final class LauncherView: Plane, NSSearchFieldDelegate {
 
     func undoChange() {
         guard let restored = undoLayouts.popLast() else { return }
-        layoutState.board = restored
+        layoutState.board = restored.board
+        layoutState.page = restored.page
         folderID = nil
         pinnedEdit = false
         clearSearch()
         rebuild()
         persist()
+    }
+
+    func replaceGrid(_ board: Board, page: Int, backup: Bool) throws {
+        guard let storeURL, drag.source == nil, !apps.isEmpty,
+              board.allIDs.count == apps.count, Set(board.allIDs) == Set(apps.keys) else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+        var replacement = layoutState
+        replacement.board = board
+        replacement.page = min(max(0, page), max(0, board.pages.count - 1))
+        if replacement == layoutState { return }
+        if backup {
+            let directory = SavedLayout.backups(for: storeURL)
+            let name = "Launchpad-\(Int64(Date().timeIntervalSince1970 * 1000))-\(UUID()).json"
+            try layoutState.write(at: directory.appending(path: name))
+        }
+        // Keep the previous grid in memory until the replacement is safely on disk.
+        try replacement.write(at: storeURL)
+        undoLayouts.append((layoutState.board, layoutState.page))
+        if undoLayouts.count > 30 { undoLayouts.removeFirst() }
+        layoutState = replacement
+        saved = replacement
+        prepare()
     }
 
     func prepare() {

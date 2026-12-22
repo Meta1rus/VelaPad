@@ -120,6 +120,7 @@ extension LauncherView {
             self.pinnedEdit.toggle()
         })
         menu.addItem(ActionItem(tr("Refresh", "Обновить"), key: "r") { self.cache.clear(); self.refresh() })
+        if tile == nil { addLayoutCommands(to: menu) }
         menu.addItem(ActionItem(tr("Settings…", "Настройки…"), key: ",") { self.showSettings() })
         menu.addItem(ActionItem(tr("Close", "Закрыть")) { self.close() })
         NSMenu.popUpContextMenu(menu, with: event, for: self)
