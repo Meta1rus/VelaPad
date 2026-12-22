@@ -238,7 +238,13 @@ import ServiceManagement
         dialog.messageText = tr("VelaPad Settings", "Настройки VelaPad")
         dialog.informativeText = tr("Show the grid from the Dock, keyboard or trackpad.",
                                    "Открывайте сетку через Dock, клавиатуру или трекпад.")
-        let box = NSView(frame: NSRect(x: 0, y: 0, width: 364, height: 272))
+        let box = NSView(frame: NSRect(x: 0, y: 0, width: 364, height: 300))
+        let downloads = NSButton(checkboxWithTitle: tr("Add apps from Downloads automatically",
+            "Добавлять .app из «Загрузок» автоматически"), target: nil, action: nil)
+        downloads.frame = NSRect(x: 0, y: 270, width: 364, height: 24)
+        let wasWatching = Catalog.downloads != nil
+        downloads.state = wasWatching ? .on : .off
+        box.addSubview(downloads)
         func popup(_ text: String, _ items: [String], _ index: Int, y: CGFloat) -> NSPopUpButton {
             let label = NSTextField(labelWithString: text)
             label.frame = NSRect(x: 0, y: y + 4, width: 175, height: 20)
@@ -281,7 +287,7 @@ import ServiceManagement
         hint.font = .systemFont(ofSize: 12)
         hint.frame = NSRect(x: 18, y: 0, width: 346, height: 76)
         box.addSubview(hint)
-        let options = NSView(frame: NSRect(x: 0, y: 0, width: 364, height: 356))
+        let options = NSView(frame: NSRect(x: 0, y: 0, width: 364, height: 384))
         box.setFrameOrigin(NSPoint(x: 0, y: 84))
         options.addSubview(box)
         let note = NSTextField(wrappingLabelWithString: "")
@@ -310,6 +316,11 @@ import ServiceManagement
         dialog.addButton(withTitle: tr("Save", "Сохранить"))
         dialog.addButton(withTitle: tr("Cancel", "Отменить"))
         guard owner.pad.runDialog(dialog) == .alertFirstButtonReturn else { return }
+        if wasWatching != (downloads.state == .on) {
+            UserDefaults.standard.set(downloads.state == .on, forKey: "watchDownloads")
+            owner.installs.observeDirectories()
+            owner.rescan()
+        }
         UserDefaults.standard.set(badges.state == .on, forKey: "dockBadges")
         if owner.visible { owner.dockBadges.start(on: owner.pad) }
         UserDefaults.standard.set(key.indexOfSelectedItem, forKey: "shortcut")

@@ -24,7 +24,16 @@ import PadCore
                 app?.pad.markOpened(id)
             }
         }
+        observeDirectories()
         for directory in Catalog.installRoots {
+            subscribe(directory)
+        }
+    }
+
+    func observeDirectories() {
+        sources.forEach { $0.cancel() }
+        sources.removeAll()
+        for directory in Catalog.installRoots + [Catalog.downloads].compactMap({ $0 }) {
             let fd = open(directory.path, O_EVTONLY)
             if fd >= 0 {
                 let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: fd,
@@ -34,24 +43,27 @@ import PadCore
                 source.resume()
                 sources.append(source)
             }
-            let token = Progress.addSubscriber(forFileURL: directory) { [weak self] operation in
-                guard let url = operation.fileURL, url.pathExtension.lowercased() == "app",
-                      url.deletingLastPathComponent().path == directory.path else { return nil }
-                let id = UUID()
+        }
+    }
+
+    private func subscribe(_ directory: URL) {
+        let token = Progress.addSubscriber(forFileURL: directory) { [weak self] operation in
+            guard let url = operation.fileURL, url.pathExtension.lowercased() == "app",
+                  url.deletingLastPathComponent().path == directory.path else { return nil }
+            let id = UUID()
+            DispatchQueue.main.async {
+                self?.operations[id] = operation
+                self?.synchronize()
+            }
+            return { [weak self] in
                 DispatchQueue.main.async {
-                    self?.operations[id] = operation
+                    self?.operations[id] = nil
                     self?.synchronize()
-                }
-                return { [weak self] in
-                    DispatchQueue.main.async {
-                        self?.operations[id] = nil
-                        self?.synchronize()
-                        self?.scheduleScan()
-                    }
+                    self?.scheduleScan()
                 }
             }
-            subscribers.append(token)
         }
+        subscribers.append(token)
     }
 
     private func scheduleScan() {

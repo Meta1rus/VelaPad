@@ -4,6 +4,7 @@ import PadCore
 // Run without activating the window, touching the user's layout or opening any application.
 @MainActor enum SmokeCheck {
     static func run(export: String?) throws {
+        try downloadFixture()
         let apps = Catalog.scan()
         print("Apple app browser gesture · " + (Activation.appleAppGesture.map { $0 ? "on" : "off" } ?? "unknown"))
         let window = PadWindow(contentRect: NSRect(x: 0, y: 0, width: 1440, height: 900),

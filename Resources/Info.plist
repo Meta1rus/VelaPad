@@ -15,6 +15,8 @@
     <key>CFBundleDevelopmentRegion</key><string>en</string>
     <key>CFBundleLocalizations</key><array><string>en</string><string>ru</string></array>
     <key>NSHighResolutionCapable</key><true/>
+    <key>NSDownloadsFolderUsageDescription</key>
+    <string>VelaPad добавляет готовые приложения .app из «Загрузок» в сетку. Автоматический поиск можно отключить в настройках VelaPad.</string>
     <key>NSPrincipalClass</key><string>NSApplication</string>
     <key>NSHumanReadableCopyright</key><string>© 2026 Filipp Podolskii</string>
     <key>CFBundleDocumentTypes</key>

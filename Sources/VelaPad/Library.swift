@@ -40,7 +40,13 @@ enum Catalog {
                                 .appendingPathComponent("Applications", isDirectory: true)]
     static let roots = installRoots + ["/System/Applications", "/System/Library/CoreServices/Applications"]
         .map { URL(fileURLWithPath: $0, isDirectory: true) }
-    static var removalRoots: [URL] { installRoots }
+    static var downloads: URL? {
+        let enabled = UserDefaults.standard.object(forKey: "watchDownloads") as? Bool ?? true
+        return enabled ? URL.downloadsDirectory : nil
+    }
+
+    static var removalRoots: [URL] { installRoots + [URL.downloadsDirectory] }
+    static let incomplete = Set(["download", "crdownload", "part", "partial", "tmp"])
 
     static func read(_ url: URL) -> Application? {
         guard url.isFileURL, url.pathExtension.lowercased() == "app",
@@ -66,13 +72,13 @@ enum Catalog {
                            canTrash: TrashRequest.permitted(url, in: removalRoots))
     }
 
-    static func scan(extras: [URL] = []) -> [Application] {
+    static func scan(extras: [URL] = [], directories: [URL] = roots, downloadFolder: URL? = nil) -> [Application] {
         var unique: [String: Application] = [:]
         func visit(_ url: URL) {
             guard let item = read(url), unique[item.id] == nil else { return }
             unique[item.id] = item
         }
-        for root in roots {
+        for root in directories {
             guard let files = FileManager.default.enumerator(at: root,
                 includingPropertiesForKeys: [.isDirectoryKey, .isPackageKey],
                 options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { continue }
@@ -80,14 +86,26 @@ enum Catalog {
                 if url.pathExtension.lowercased() == "app" {
                     files.skipDescendants()
                     visit(url)
-                } else if files.level >= 6 {
+                } else if files.level >= 6 || incomplete.contains(url.pathExtension.lowercased()) {
                     files.skipDescendants()
                 }
             }
         }
         // The system browser is a Cryptex link and can be omitted by directory enumeration.
-        visit(URL(fileURLWithPath: "/Applications/Safari.app", isDirectory: true))
+        if directories.contains(installRoots[0]) {
+            visit(URL(fileURLWithPath: "/Applications/Safari.app", isDirectory: true))
+        }
         extras.forEach(visit)
+        // Prefer installed copies. Only examine completed top-level .app bundles
+        // here, never recursively search personal files or open downloaded archives.
+        if let downloadFolder, let entries = try? FileManager.default.contentsOfDirectory(
+            at: downloadFolder, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) {
+            for url in entries where url.pathExtension.lowercased() == "app" {
+                guard let attributes = try? url.resourceValues(forKeys: [.isSymbolicLinkKey, .isDirectoryKey]),
+                      attributes.isDirectory == true, attributes.isSymbolicLink != true else { continue }
+                visit(url)
+            }
+        }
         return unique.values.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 

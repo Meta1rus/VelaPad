@@ -46,4 +46,32 @@ extension SmokeCheck {
         precondition(restored == Data(id.utf8))
         print("PASS · rejected a link and replacement · recycled and restored only the temporary test app")
     }
+
+    static func downloadFixture() throws {
+        let files = FileManager.default
+        let unique = UUID().uuidString
+        let root = files.temporaryDirectory.resolvingSymlinksInPath().appending(path: "VelaPad-\(unique)")
+        try files.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? files.removeItem(at: root) }
+        let downloads = root.appending(path: "Downloads", directoryHint: .isDirectory)
+        let applications = root.appending(path: "Applications", directoryHint: .isDirectory)
+        let id = "io.github.Meta1rus.VelaPad.fixture." + unique
+        let working = downloads.appending(path: "New.app.download", directoryHint: .isDirectory)
+        let done = downloads.appending(path: "New.app", directoryHint: .isDirectory)
+        let installed = applications.appending(path: "New.app", directoryHint: .isDirectory)
+        func scan() -> [Application] {
+            Catalog.scan(directories: [applications], downloadFolder: downloads)
+        }
+        try makeFixture(at: working, id: id)
+        try Data().write(to: downloads.appending(path: "Ignore.dmg"))
+        precondition(scan().isEmpty)
+        try files.moveItem(at: working, to: done)
+        precondition(scan().map(\.id) == [id])
+        precondition(Catalog.scan(directories: [applications]).isEmpty)
+        try makeFixture(at: installed, id: id)
+        precondition(scan().map { $0.url.resolvingSymlinksInPath().path } == [installed.resolvingSymlinksInPath().path])
+        try files.removeItem(at: done)
+        precondition(scan().map { $0.url.resolvingSymlinksInPath().path } == [installed.resolvingSymlinksInPath().path])
+        print("PASS · ignored partial download and disk image · picked up .app · installed copy wins")
+    }
 }

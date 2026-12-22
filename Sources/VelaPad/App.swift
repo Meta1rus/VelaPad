@@ -67,8 +67,9 @@ import PadCore
         scanVersion += 1
         let version = scanVersion
         let extras = pad.layoutState.extras
+        let downloads = Catalog.downloads
         scanQueue.async { [weak self] in
-            let scanned = Catalog.scan(extras: extras)
+            let scanned = Catalog.scan(extras: extras, downloadFolder: downloads)
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.scanVersion == version else { return }
                 if self.pad.drag.source != nil || self.pad.inDialog {
