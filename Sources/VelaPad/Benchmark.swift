@@ -74,6 +74,14 @@ extension SmokeCheck {
                         _ = frame { pad.resetSlide() }
                     }
                     report("edit previews", editPreviews)
+                    if let key = CommandLine.arguments.firstIndex(of: "--frames"),
+                       let path = CommandLine.arguments.dropFirst(key + 1).first {
+                        for (name, dx) in [("center", 0.0), ("nudge", -51.0), ("forward", -300.0), ("back", 300.0)] {
+                            _ = frame { pad.followSwipe(delta: dx, time: 0.1) }
+                            exportLayers(pad, to: URL(fileURLWithPath: path).appending(path: name + ".png"))
+                            pad.resetSlide()
+                        }
+                    }
                     _ = frame { pad.followSwipe(delta: delta * 0.6, time: 0.1) }
                     print("horizontal clip inset=\(pad.viewport.frame.minX) pt")
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.65) {
@@ -89,6 +97,25 @@ extension SmokeCheck {
                 exit(0)
             }
         }
+    }
+
+    // Explicit, local-only diagnostic. Capture the launcher's own layer tree
+    // with its transforms and masks, without reading any other window.
+    private static func exportLayers(_ pad: LauncherView, to file: URL) {
+        let scale = min(1, 1420 / pad.bounds.width)
+        let size = pad.bounds.size
+        guard let layer = pad.layer, let context = CGContext(data: nil,
+            width: Int(ceil(size.width * scale)), height: Int(ceil(size.height * scale)),
+            bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { exit(1) }
+        context.translateBy(x: 0, y: CGFloat(context.height))
+        context.scaleBy(x: scale, y: -scale)
+        layer.render(in: context)
+        guard let image = context.makeImage(),
+              let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
+        else { exit(1) }
+        do { try data.write(to: file, options: .withoutOverwriting) }
+        catch { print("FAIL · unable to write a new frame"); exit(1) }
     }
 
     /// Measure synchronous main-thread work in a hidden window. No user layout writes.

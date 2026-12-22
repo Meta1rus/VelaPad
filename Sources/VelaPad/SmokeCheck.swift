@@ -226,6 +226,12 @@ import PadCore
             view.pinnedEdit = true
             precondition(view.viewport.frame.width == view.bounds.width && view.viewport.frame.minX == 0)
             for (i, cell) in view.cells.enumerated() {
+                let buttons = cell.layer?.sublayers?.filter { $0.name == "remove" && !$0.isHidden } ?? []
+                precondition(buttons.count == (cell.removable ? 1 : 0))
+                if let button = buttons.first {
+                    precondition(button.frame.origin == cell.iconFrame.origin && button.frame.width == 21)
+                    precondition(cell.iconFrame.contains(button.frame))
+                }
                 let expected = view.grid.minX + (CGFloat(i % view.columns) + 0.5) * view.tileSize.width
                 let tile = view.convert(cell.bounds, from: cell)
                 precondition(view.viewport.frame.contains(tile) && abs(tile.midX - expected) < 1)
@@ -257,6 +263,9 @@ import PadCore
                 try snapshot(view, to: export, name: "editing")
             }
             view.pinnedEdit = false
+            for cell in view.cells {
+                precondition(cell.layer?.sublayers?.contains { $0.name == "remove" && !$0.isHidden } != true)
+            }
         }
         view.safe = safe
         view.frame = original

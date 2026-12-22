@@ -74,7 +74,15 @@ final class TileView: NSView {
     var selected = false { didSet { if selected != oldValue { needsDisplay = true } } }
     var dropTarget = false { didSet { if dropTarget != oldValue { needsDisplay = true } } }
     var editing = false { didSet { if editing != oldValue { updateAnimation() } } }
-    var progress: Progress? { didSet { if progress !== oldValue { needsDisplay = true } } }
+    var progress: Progress? {
+        didSet {
+            if progress !== oldValue {
+                needsDisplay = true
+                updateRemoveButton()
+            }
+        }
+    }
+    private var removeButton: CAShapeLayer?
     weak var owner: LauncherView?
     private var start: NSEvent?
     private var hold: Timer?
@@ -115,8 +123,46 @@ final class TileView: NSView {
         return true
     }
 
+    override func layout() {
+        super.layout()
+        if removeButton?.isHidden == false { updateRemoveButton() }
+    }
+
+    // The edit affordance is tiny compared with the Retina icon and label.
+    // Toggle its layer without invalidating the bitmap of every tile.
+    private func updateRemoveButton() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        guard editing, removable, progress == nil, let layer else {
+            removeButton?.isHidden = true
+            return
+        }
+        let button = removeButton ?? CAShapeLayer()
+        if removeButton == nil {
+            button.name = "remove"
+            button.cornerRadius = closeFrame.height * 0.5
+            button.backgroundColor = NSColor(white: 0.95, alpha: 0.98).cgColor
+            button.strokeColor = NSColor.darkGray.cgColor
+            button.fillColor = nil
+            button.lineWidth = 1.7
+            button.lineCap = .round
+            let mark = CGMutablePath()
+            mark.move(to: CGPoint(x: 7, y: 7))
+            mark.addLine(to: CGPoint(x: 14, y: 14))
+            mark.move(to: CGPoint(x: 7, y: 14))
+            mark.addLine(to: CGPoint(x: 14, y: 7))
+            button.path = mark
+            layer.addSublayer(button)
+            removeButton = button
+        }
+        button.contentsScale = window?.backingScaleFactor ?? 1
+        button.frame = closeFrame
+        button.isHidden = false
+    }
+
     private func updateAnimation() {
-        needsDisplay = true
+        updateRemoveButton()
         layer?.removeAnimation(forKey: "jiggle")
         guard editing, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
         let jiggle = CABasicAnimation(keyPath: "transform.rotation.z")
@@ -125,6 +171,7 @@ final class TileView: NSView {
         jiggle.autoreverses = true
         jiggle.repeatCount = .infinity
         jiggle.duration = Double.random(in: 0.095...0.135)
+        jiggle.preferredFrameRateRange = motionRate
         jiggle.timeOffset = Double.random(in: 0...0.18)
         layer?.add(jiggle, forKey: "jiggle")
     }
@@ -238,18 +285,6 @@ final class TileView: NSView {
             (glyph as NSString).draw(in: NSRect(x: center.x - 14, y: center.y - 9, width: 28, height: 22),
                 withAttributes: [.foregroundColor: NSColor.white, .font: NSFont.systemFont(ofSize: 14),
                                  .paragraphStyle: style])
-        } else if editing && removable {
-            NSColor(white: 0.95, alpha: 0.98).setFill()
-            NSBezierPath(ovalIn: closeFrame).fill()
-            let mark = NSBezierPath()
-            for sign in [-1.0, 1.0] {
-                mark.move(to: NSPoint(x: closeFrame.midX - 3.5, y: closeFrame.midY - 3.5 * sign))
-                mark.line(to: NSPoint(x: closeFrame.midX + 3.5, y: closeFrame.midY + 3.5 * sign))
-            }
-            mark.lineWidth = 1.7
-            mark.lineCapStyle = .round
-            NSColor.darkGray.setStroke()
-            mark.stroke()
         }
     }
 
@@ -257,7 +292,7 @@ final class TileView: NSView {
         if event.modifierFlags.contains(.control) { rightMouseDown(with: event); return }
         let point = convert(event.locationInWindow, from: nil)
         consumed = false
-        if editing && removable && closeFrame.contains(point) {
+        if editing && removable && progress == nil && closeFrame.contains(point) {
             consumed = true
             owner?.confirmTrash(tile.id)
             return
