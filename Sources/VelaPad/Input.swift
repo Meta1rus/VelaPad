@@ -13,6 +13,7 @@ final class PadWindow: NSPanel {
     override var canBecomeMain: Bool { true }
 
     override func sendEvent(_ event: NSEvent) {
+        if ignoresMouseEvents && (event.type == .keyDown || event.type == .scrollWheel) { return }
         guard let pad, !pad.inDialog else { super.sendEvent(event); return }
         if pad.drag.proxy != nil {
             switch event.type {

@@ -345,12 +345,22 @@ extension SmokeCheck {
             guard visible && focused else { fail("visible=\(visible) focused=\(focused)") }
             func checkClose() {
                 Trackpad.replay(outward, action: apply)
-                guard !app.visible, !app.window.isVisible, directions == [.inward, .outward] else {
+                guard !app.visible, directions == [.inward, .outward] else {
                     fail("outward gesture did not close exactly once")
                 }
-                print("PASS · synthetic swipe ignored · real window opened · search focused · swipe settled · window dismissed")
-                fflush(stdout)
-                exit(0)
+                Trackpad.replay(inward, action: apply)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.23) {
+                    guard app.visible, app.window.isVisible, !app.window.ignoresMouseEvents,
+                          app.pad.search.currentEditor() != nil else { fail("old fade hid the reopened grid") }
+                    Trackpad.replay(outward, action: apply)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.23) {
+                        guard !app.visible, !app.window.isVisible, !app.window.ignoresMouseEvents,
+                              directions == [.inward, .outward, .inward, .outward] else { fail("close did not finish") }
+                        print("PASS · swipe ignored · real window focused · swipe settled · reversed fade · dismissed")
+                        fflush(stdout)
+                        exit(0)
+                    }
+                }
             }
             guard app.pad.pageCount > 1 else { checkClose(); return }
             let first = app.pad.cells[0]

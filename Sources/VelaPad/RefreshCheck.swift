@@ -101,7 +101,7 @@ import AppKit
             if let folder, step == -1 { pad.openFolder(folder); step = 0 }
             if step == 0 && t >= 0.5 { pad.closeFolder(); step = 1 }
         case "reopen":
-            if step == -1 { app.dismiss(deactivate: false); step = 0 }
+            if step == -1 { app.dismiss(deactivate: false, animated: true); step = 0 }
             if step == 0 && t >= 0.3 { app.present(); step = 1 }
         default: break
         }

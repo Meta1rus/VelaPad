@@ -9,6 +9,7 @@ import PadCore
     let window = PadWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 680),
                            styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
     var visible = false
+    private var presentation = 0
     private var scanning = false
     private var scanAgain = false
     private var lastScan = -Double.infinity
@@ -146,56 +147,86 @@ import PadCore
         pad.safe = NSEdgeInsets(top: max(frame.maxY - safe.maxY, screen.safeAreaInsets.top),
                                 left: safe.minX - frame.minX, bottom: max(8, safe.minY - frame.minY),
                                 right: frame.maxX - safe.maxX)
-        window.setFrame(frame, display: false)
+        if window.frame != frame { window.setFrame(frame, display: false) }
     }
 
     func present() {
         guard ready, !pad.inDialog else { return }
+        presentation &+= 1
+        let resume = window.isVisible && !visible
         visible = true
+        window.ignoresMouseEvents = false
         position()
         pad.prepare()
         if !checkingWindow {
             dockBadges.start(on: pad)
             if ProcessInfo.processInfo.systemUptime - lastScan > 20 { rescan() }
         }
-        NSApp.unhide(nil)
-        window.alphaValue = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 1 : 0
-        window.makeKeyAndOrderFront(nil)
-        window.makeFirstResponder(pad.search)
+        if NSApp.isHidden { NSApp.unhide(nil) }
+        if !window.isKeyWindow || !window.isVisible { window.makeKeyAndOrderFront(nil) }
+        if pad.search.currentEditor() == nil { window.makeFirstResponder(pad.search) }
         // Becoming active is asynchronous when a different app owns the current Space.
         DispatchQueue.main.async { [weak self] in
             guard let self, self.visible, !self.pad.inDialog, self.pad.folderID == nil else { return }
             if !self.window.isKeyWindow { self.window.makeKeyAndOrderFront(nil) }
             if self.pad.search.currentEditor() == nil { self.window.makeFirstResponder(self.pad.search) }
         }
-        if window.alphaValue != 1 {
-            NSAnimationContext.runAnimationGroup { context in
-                context.duration = 0.16
-                window.animator().alphaValue = 1
-                let animation = CABasicAnimation(keyPath: "transform.scale")
-                animation.fromValue = 1.055
-                animation.toValue = 1
-                animation.duration = 0.19
-                animation.timingFunction = CAMediaTimingFunction(name: .easeOut)
-                pad.deck.layer?.add(animation, forKey: "open")
-            }
-        }
+        animateGrid(opening: true, resume: resume)
     }
 
-    func dismiss(deactivate: Bool = true) {
+    private func animateGrid(opening: Bool, resume: Bool) {
+        guard let root = pad.layer else { return }
+        let start = resume ? root.presentation()?.opacity : nil
+        root.removeAnimation(forKey: "fade")
+        pad.deck.layer?.removeAnimation(forKey: "open")
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = start ?? (opening ? Float(0) : Float(1))
+        fade.toValue = opening ? 1 : 0
+        fade.duration = opening ? 0.135 : 0.115
+        fade.preferredFrameRateRange = pad.motionRate
+        fade.timingFunction = CAMediaTimingFunction(name: opening ? .easeOut : .easeIn)
+        fade.fillMode = .forwards
+        fade.isRemovedOnCompletion = opening
+        root.add(fade, forKey: "fade")
+        let zoom = CABasicAnimation(keyPath: "transform.scale")
+        zoom.fromValue = opening ? 1.055 : 1
+        zoom.toValue = opening ? 1 : 1.055
+        zoom.duration = opening ? 0.17 : fade.duration
+        zoom.preferredFrameRateRange = pad.motionRate
+        zoom.timingFunction = fade.timingFunction
+        pad.deck.layer?.add(zoom, forKey: "open")
+    }
+
+    func dismiss(deactivate: Bool = true, animated: Bool = false) {
         guard visible else { return }
         visible = false
         dockBadges.stop(on: pad)
         pad.resetSlide()
         pad.finishRename()
         if pad.drag.source == nil { pad.persist() }
-        window.orderOut(nil)
-        if deactivate && NSApp.isActive { NSApp.hide(nil) }
+        let token = presentation
+        let finish: () -> Void = { [weak self] in
+            guard let self, self.presentation == token, !self.visible, self.window.isVisible else { return }
+            self.window.orderOut(nil)
+            self.pad.layer?.removeAnimation(forKey: "fade")
+            self.window.ignoresMouseEvents = false
+            if deactivate && NSApp.isActive { NSApp.hide(nil) }
+        }
+        guard animated, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
+            finish()
+            return
+        }
+        // A second pinch can reverse the fade. Its new token makes the old
+        // completion harmless. Never keep intercepting clicks while fading.
+        window.ignoresMouseEvents = true
+        animateGrid(opening: false, resume: true)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12, execute: finish)
     }
 
     func toggle() {
         guard !pad.inDialog, pad.drag.source == nil else { return }
-        if visible { dismiss() } else { present() }
+        if visible { dismiss(animated: true) } else { present() }
     }
 
     func installMenu() {

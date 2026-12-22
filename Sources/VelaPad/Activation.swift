@@ -183,7 +183,7 @@ import ServiceManagement
         case .inward where !owner.visible:
             owner.present()
         case .outward where owner.visible:
-            owner.dismiss()
+            owner.dismiss(animated: true)
         default: break
         }
     }
