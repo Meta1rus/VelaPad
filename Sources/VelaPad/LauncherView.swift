@@ -151,7 +151,8 @@ final class LauncherView: Plane, NSSearchFieldDelegate {
         let neighbors = nearby.prefix(3).flatMap { page in
             pages[page].enumerated().map { ($0.offset, $0.element) }
         }
-        let inFolders = members.prefix(tileLimit).enumerated().map { ($0.offset % Board.capacity, Tile($0.element)) }
+        let capacity = layoutState.board.grid.capacity
+        let inFolders = members.prefix(tileLimit).enumerated().map { ($0.offset % capacity, Tile($0.element)) }
         preloadNext((neighbors + inFolders)[...], delay: 0.18)
         persist()
     }
@@ -237,6 +238,17 @@ final class LauncherView: Plane, NSSearchFieldDelegate {
         edit(&layoutState.board)
         if before.board != layoutState.board { remember(before) }
         layoutState.page = min(layoutState.page, max(0, layoutState.board.pages.count - 1))
+        persist()
+    }
+
+    func setGrid(_ size: GridSize) {
+        guard layoutState.board.grid != size, drag.source == nil else { return }
+        let before = layoutState
+        let page = layoutState.page
+        layoutState.page = layoutState.board.resize(size, currentPage: page)
+        remember(before)
+        preload?.cancel()
+        prepare()
         persist()
     }
 
@@ -406,17 +418,18 @@ final class LauncherView: Plane, NSSearchFieldDelegate {
         titleField.isHidden = !folder
         search.isHidden = folder
         search.frame = NSRect(x: available.midX - 122, y: available.minY + 13, width: 244, height: 32).integral
-        columns = Board.columns
-        rows = Board.rows
+        let size = layoutState.board.grid
+        columns = size.columns
+        rows = size.rows
         if let folderID, let members = layoutState.board.tile(folderID)?.children {
             // Reserve room for an incoming drag, but avoid a large empty panel
             // for small folders. Full folder pages use the same grid as the desktop.
             let incoming = drag.source.map { members.contains($0) ? 0 : 1 } ?? 0
-            rows = min(Board.rows, max(2, (members.count + incoming + columns - 1) / columns))
+            rows = min(size.rows, max(2, (members.count + incoming + columns - 1) / columns))
         }
         let maxHeight = available.height - (folder ? 142 : 112)
         let pageHeight = max(120, min(maxHeight, folder ? available.height * 0.84 : 950, 950))
-        let height = pageHeight * CGFloat(rows) / CGFloat(Board.rows)
+        let height = pageHeight * CGFloat(rows) / CGFloat(size.rows)
         let width = min(available.width * (folder ? 0.82 : 0.89),
                         height / CGFloat(rows) * CGFloat(columns) * 1.36)
         grid = NSRect(x: available.midX - width / 2,

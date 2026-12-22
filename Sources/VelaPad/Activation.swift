@@ -236,8 +236,7 @@ import ServiceManagement
         NSApp.activate()
         let dialog = NSAlert()
         dialog.messageText = tr("VelaPad Settings", "Настройки VelaPad")
-        dialog.informativeText = tr("Show the grid from the Dock, keyboard or trackpad.",
-                                   "Открывайте сетку через Dock, клавиатуру или трекпад.")
+        let appearance = AppearanceOptions(grid: owner.pad.layoutState.board.grid)
         let box = NSView(frame: NSRect(x: 0, y: 0, width: 364, height: 320))
         let downloads = NSButton(checkboxWithTitle: tr("Add apps from Downloads automatically",
             "Добавлять .app из «Загрузок» автоматически"), target: nil, action: nil)
@@ -327,10 +326,24 @@ import ServiceManagement
         system.sizeToFit()
         system.setFrameOrigin(NSPoint(x: 12, y: 0))
         options.addSubview(system)
-        dialog.accessoryView = options
+        let tabs = NSTabView(frame: NSRect(x: 0, y: 0, width: 450, height: 456))
+        func tab(_ title: String, _ content: NSView) {
+            let item = NSTabViewItem(identifier: title)
+            item.label = title
+            let container = NSView(frame: NSRect(origin: .zero, size: tabs.contentRect.size))
+            content.setFrameOrigin(NSPoint(x: max(0, (container.bounds.width - content.frame.width) / 2),
+                                           y: max(0, (container.bounds.height - content.frame.height) / 2)))
+            container.addSubview(content)
+            item.view = container
+            tabs.addTabViewItem(item)
+        }
+        tab(tr("General", "Основные"), options)
+        tab(tr("Appearance", "Оформление"), appearance)
+        dialog.accessoryView = tabs
         dialog.addButton(withTitle: tr("Save", "Сохранить"))
         dialog.addButton(withTitle: tr("Cancel", "Отменить"))
         guard owner.pad.runDialog(dialog) == .alertFirstButtonReturn else { return }
+        owner.pad.setGrid(appearance.grid)
         if wasWatching != (downloads.state == .on) {
             UserDefaults.standard.set(downloads.state == .on, forKey: "watchDownloads")
             owner.installs.observeDownloads()

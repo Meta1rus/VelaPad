@@ -40,7 +40,9 @@ extension LauncherView {
                     "Приложения, установленные после создания копии, тоже останутся на сетке. Отмена через ⌘Z.")
             } else {
                 let (grid, merged) = try Catalog.legacyLayout(for: installed)
-                board = merged
+                var resized = merged
+                resized.resize(layoutState.board.grid, currentPage: 0)
+                board = resized
                 page = 0
                 let extra = installed.count - grid.matched
                 dialog.messageText = tr("Import Launchpad layout?", "Импортировать раскладку Launchpad?")

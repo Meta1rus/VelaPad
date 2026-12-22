@@ -41,6 +41,7 @@ import PadCore
         precondition(!apps.isEmpty && Set(board.allIDs) == Set(apps.map(\.id)))
         precondition(view.cells.count == board.pages.first?.count)
         try snapshot(view, to: export, name: "grid")
+        try checkGridOptions(view)
         let operation = Progress(totalUnitCount: 100)
         operation.fileURL = URL(fileURLWithPath: "/Applications/VelaPad-Check.app")
         operation.completedUnitCount = 37
@@ -226,6 +227,38 @@ import PadCore
             print("PASS · temporary layout import · backup · undo")
         }
         print("PASS · \(apps.count) apps · \(board.pages.count) pages · swipe and cancel · keys · transfers · search · group · rename · extract · persistence")
+    }
+
+    private static func checkGridOptions(_ view: LauncherView) throws {
+        let initial = view.layoutState
+        let prefs = AppearanceOptions(grid: initial.board.grid)
+        for size in [GridSize(columns: 4, rows: 3), GridSize(columns: 12, rows: 8), GridSize(columns: 1, rows: 1)] {
+            prefs.columns.selectItem(at: size.columns - 1)
+            prefs.rows.selectItem(at: size.rows - 1)
+            prefs.updateGrid()
+            view.setGrid(prefs.grid)
+            precondition(view.layoutState.board.tiles == initial.board.tiles)
+            precondition(view.columns == size.columns && view.rows == size.rows)
+            for cell in view.cells { precondition(view.viewport.bounds.contains(cell.frame)) }
+            if view.pageCount > 1 { view.turn(to: 1); precondition(view.activePage == 1) }
+            view.search.stringValue = "a"
+            view.searchChanged()
+            precondition(view.cells.count <= size.capacity)
+            view.clearSearch()
+            if let folder = view.layoutState.board.tiles.first(where: { $0.isFolder }) {
+                view.openFolder(folder.id)
+                precondition(view.cells.count <= size.capacity)
+                view.closeFolder()
+            }
+            let data = try JSONEncoder().encode(view.layoutState)
+            let saved = try JSONDecoder().decode(SavedLayout.self, from: data)
+            precondition(saved.board.grid == size)
+            view.undoChange()
+            precondition(view.layoutState == initial)
+        }
+        prefs.resetGrid()
+        precondition(prefs.grid == GridSize())
+        print("PASS · custom grid, settings, pages, search, folder, round trip and undo")
     }
 
     private static func checkPageEdges(_ view: LauncherView, export: String?) throws {
