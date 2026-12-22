@@ -53,8 +53,8 @@ final class TileView: NSView {
     init(tile: Tile, owner: LauncherView, frame: NSRect) {
         self.tile = tile
         self.owner = owner
-        self.label = tile.title ?? owner.apps[tile.id]?.name ?? ""
-        self.icons = tile.appIDs.prefix(9).compactMap { owner.apps[$0] }.map { owner.cache.image($0) }
+        self.label = tile.title ?? owner.apps[tile.id]?.name ?? owner.pending[tile.id]?.name ?? ""
+        self.icons = tile.appIDs.prefix(9).compactMap { owner.apps[$0] ?? owner.pending[$0] }.map { owner.cache.image($0) }
         self.removable = !tile.isFolder && owner.apps[tile.id]?.canTrash == true
         super.init(frame: frame)
         wantsLayer = true
@@ -166,7 +166,7 @@ final class TileView: NSView {
             arc.lineWidth = 2
             NSColor.white.setStroke()
             arc.stroke()
-            let glyph = progress.isPaused ? "▶" : "Ⅱ"
+            let glyph = progress.isPaused ? "▶" : progress.isPausable ? "Ⅱ" : "↓"
             (glyph as NSString).draw(in: NSRect(x: center.x - 14, y: center.y - 9, width: 28, height: 22),
                 withAttributes: [.foregroundColor: NSColor.white, .font: NSFont.systemFont(ofSize: 14),
                                  .paragraphStyle: style])

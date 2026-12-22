@@ -2,6 +2,7 @@ import AppKit
 import PadCore
 
 @MainActor final class App: NSObject, NSApplicationDelegate {
+    let installs = InstallMonitor()
     let activation = Activation()
     let pad = LauncherView(frame: .zero)
     let window = PadWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 680),
@@ -37,6 +38,7 @@ import PadCore
         }
         ready = true
         activation.start(self)
+        installs.start(self)
         if !pendingURLs.isEmpty { pad.addApps(pendingURLs) }
         let loginLaunch = NSAppleEventManager.shared().currentAppleEvent?.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem
         if loginLaunch || CommandLine.arguments.contains("--background") { rescan() }
@@ -81,6 +83,7 @@ import PadCore
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        installs.stop()
         activation.stop()
         if pad.drag.source == nil { pad.persist() }
     }
@@ -162,6 +165,9 @@ import PadCore
     func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
         let menu = NSMenu()
         menu.addItem(ActionItem(tr("Settings…", "Настройки…")) { [weak self] in self?.settings() })
+        menu.addItem(ActionItem(tr("App Store downloads", "Загрузки App Store")) { [weak self] in
+            self?.pad.openStore()
+        })
         menu.addItem(.separator())
         for entry in pad.index {
             guard let app = pad.apps[entry.id] else { continue }

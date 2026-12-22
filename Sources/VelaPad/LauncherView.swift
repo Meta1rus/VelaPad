@@ -66,6 +66,7 @@ final class LauncherView: Plane, NSSearchFieldDelegate {
     var close: () -> Void = {}
     var refresh: () -> Void = {}
     var showSettings: () -> Void = {}
+    var pending: [String: Application] = [:]
     var transfers: [String: Progress] = [:]
     var drag = DragState()
     var scroll = ScrollState()
@@ -220,11 +221,14 @@ final class LauncherView: Plane, NSSearchFieldDelegate {
     }
 
     func pageItems() -> [Tile] {
-        let board = layoutState.board
+        var board = layoutState.board
+        if !pending.isEmpty {
+            board.reconcile(board.allIDs + pending.keys.sorted())
+        }
         let capacity = columns * rows
         let flat: [Tile]
         if searching {
-            flat = IndexEntry.matches(search.stringValue, in: index).map(Tile.init)
+            flat = IndexEntry.matches(search.stringValue, in: index + pending.values.map(\.indexEntry)).map(Tile.init)
         } else if let folderID {
             flat = (board.tile(folderID)?.children ?? []).map(Tile.init)
         } else {

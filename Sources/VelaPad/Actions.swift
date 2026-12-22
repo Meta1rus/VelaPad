@@ -81,7 +81,17 @@ extension LauncherView {
 
     func menu(for tile: Tile?, event: NSEvent) {
         let menu = NSMenu()
-        if let tile {
+        if let tile, let transfer = transfers[tile.id] {
+            if transfer.isPausable || transfer.isPaused {
+                let title = transfer.isPaused ? tr("Resume", "Продолжить") : tr("Pause", "Приостановить")
+                menu.addItem(ActionItem(title) { self.activate(tile) })
+            }
+            if transfer.isCancellable {
+                menu.addItem(ActionItem(tr("Cancel transfer…", "Отменить загрузку…")) { self.cancelInstall(transfer) })
+            }
+            menu.addItem(ActionItem(tr("App Store", "App Store")) { self.openStore() })
+            menu.addItem(.separator())
+        } else if let tile {
             menu.addItem(ActionItem(tr("Open", "Открыть")) { self.activate(tile) })
             if tile.isFolder {
                 menu.addItem(ActionItem(tr("Rename", "Переименовать")) { self.openFolder(tile.id, rename: true) })

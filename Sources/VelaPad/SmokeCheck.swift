@@ -24,10 +24,31 @@ import PadCore
         precondition(!apps.isEmpty && Set(board.allIDs) == Set(apps.map(\.id)))
         precondition(view.cells.count == board.pages.first?.count)
         try snapshot(view, to: export, name: "grid")
+        let operation = Progress(totalUnitCount: 100)
+        operation.fileURL = URL(fileURLWithPath: "/Applications/VelaPad-Check.app")
+        operation.completedUnitCount = 37
+        operation.isPausable = true
+        view.showTransfers([operation])
+        precondition(view.pending.count == 1 && view.layoutState == initial)
+        let downloading = Tile(view.pending.keys.first!)
+        view.activate(downloading)
+        precondition(operation.isPaused)
+        view.activate(downloading)
+        precondition(!operation.isPaused)
+        view.showTransfers([])
+        precondition(view.pending.isEmpty && view.layoutState == initial)
         if view.pageCount > 1 {
-            view.turn(to: 1)
+            let arrow = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command,
+                                         timestamp: 0, windowNumber: window.windowNumber, context: nil,
+                                         characters: "", charactersIgnoringModifiers: "", isARepeat: false,
+                                         keyCode: 124)!
+            window.sendEvent(arrow)
             precondition(view.activePage == 1)
             view.turn(to: 0)
+            view.moveSelection(1)
+            view.moveSelection(1)
+            precondition(view.selected == 1)
+            view.selected = nil
         }
         if let folder = board.tiles.first(where: { $0.isFolder }) {
             view.openFolder(folder.id)
@@ -60,7 +81,7 @@ import PadCore
         defer { try? FileManager.default.removeItem(at: temp) }
         let saved = try SavedLayout.read(at: temp)
         precondition(saved == view.layoutState)
-        print("PASS · \(apps.count) apps · \(board.pages.count) pages · search · group · rename · extract · persistence")
+        print("PASS · \(apps.count) apps · \(board.pages.count) pages · keys · transfers · search · group · rename · extract · persistence")
     }
 
     private static func snapshot(_ view: NSView, to directory: String?, name: String) throws {
