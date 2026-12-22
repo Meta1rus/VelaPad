@@ -1,5 +1,6 @@
 import AppKit
 import PadCore
+import UniformTypeIdentifiers
 
 private final class GridPreview: NSView {
     var size = GridSize() { didSet { needsDisplay = true } }
@@ -25,6 +26,11 @@ private final class GridPreview: NSView {
     let rows = NSPopUpButton()
     private let preview = GridPreview()
     private let count = NSTextField(labelWithString: "")
+    private let mode = NSPopUpButton()
+    private let picture = NSImageView()
+    private let blur = NSButton(checkboxWithTitle: tr("Blur picture", "Размыть изображение"), target: nil, action: nil)
+    private var chosen: URL?
+    private var selection = BackgroundMode.selected
     var grid: GridSize { GridSize(columns: columns.indexOfSelectedItem + 1, rows: rows.indexOfSelectedItem + 1) }
 
     init(grid: GridSize) {
@@ -55,9 +61,78 @@ private final class GridPreview: NSView {
         count.font = .systemFont(ofSize: 12)
         addSubview(count)
         updateGrid()
+        heading(tr("Background", "Фон"), at: 197)
+        mode.frame = NSRect(x: 8, y: 157, width: 213, height: 28)
+        mode.addItems(withTitles: [tr("Desktop wallpaper", "Обои рабочего стола"),
+                                  tr("VelaPad gradient", "Градиент VelaPad"), tr("Picture", "Своё изображение")])
+        mode.setAccessibilityLabel(tr("Background", "Фон"))
+        mode.target = self
+        mode.action = #selector(selectMode)
+        addSubview(mode)
+        let choose = NSButton(title: tr("Choose picture…", "Выбрать изображение…"), target: self, action: #selector(choosePicture))
+        choose.frame = NSRect(x: 5, y: 118, width: 218, height: 32)
+        addSubview(choose)
+        picture.frame = NSRect(x: 233, y: 92, width: 162, height: 96)
+        picture.imageScaling = .scaleProportionallyUpOrDown
+        picture.imageFrameStyle = .grayBezel
+        addSubview(picture)
+        blur.state = BackgroundMode.blurPicture ? .on : .off
+        blur.frame = NSRect(x: 10, y: 90, width: 217, height: 22)
+        addSubview(blur)
+        let hint = NSTextField(wrappingLabelWithString: tr(
+            "VelaPad saves its own copy of the picture. The desktop wallpaper stays the same.",
+            "VelaPad сохранит копию выбранного изображения. Обои рабочего стола останутся прежними."))
+        hint.frame = NSRect(x: 10, y: 9, width: 389, height: 65)
+        hint.font = .systemFont(ofSize: 12)
+        hint.textColor = .secondaryLabelColor
+        addSubview(hint)
+        if let image = try? BackgroundImage.read(BackgroundImage.location, maxPixels: 340) {
+            picture.image = NSImage(cgImage: image, size: .zero)
+        } else if selection == .picture { selection = .desktop }
+        syncMode()
     }
 
     required init?(coder: NSCoder) { fatalError() }
+
+    private func syncMode() {
+        mode.selectItem(at: BackgroundMode.allCases.firstIndex(of: selection) ?? 0)
+        picture.isHidden = selection != .picture
+        blur.isEnabled = selection == .picture
+    }
+
+    @objc private func selectMode() {
+        let value = BackgroundMode.allCases[mode.indexOfSelectedItem]
+        if value == .picture && picture.image == nil { choosePicture(); return }
+        selection = value
+        syncMode()
+    }
+
+    @objc private func choosePicture() {
+        defer { syncMode() }
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.allowedContentTypes = [.image]
+        panel.prompt = tr("Choose", "Выбрать")
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard let image = try? BackgroundImage.read(url, maxPixels: 340) else {
+            let alert = NSAlert()
+            alert.messageText = tr("Cannot open this picture.", "Не удалось открыть это изображение.")
+            alert.runModal()
+            return
+        }
+        chosen = url
+        picture.image = NSImage(cgImage: image, size: .zero)
+        selection = .picture
+    }
+
+    func applyBackground(to pad: LauncherView) {
+        let blurred = blur.state == .on
+        guard chosen != nil || selection != BackgroundMode.selected || blurred != BackgroundMode.blurPicture else { return }
+        pad.shade.configure(selection, picked: chosen, blur: blurred) { [weak pad] error in
+            pad?.alert(tr("Could not save the background. ", "Не удалось сохранить фон. ") + error.localizedDescription)
+        }
+    }
 
     private func heading(_ text: String, at y: CGFloat) {
         let label = NSTextField(labelWithString: text)

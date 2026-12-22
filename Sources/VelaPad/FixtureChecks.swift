@@ -1,6 +1,40 @@
 import AppKit
 
 extension SmokeCheck {
+    static func backgroundFixture() throws {
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appending(path: "VelaPad-\(UUID().uuidString)")
+        try files.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? files.removeItem(at: root) }
+        let copy = root.appending(path: "Support/Background.png")
+        let sample = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 640, pixelsHigh: 360,
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+        let context = NSGraphicsContext(bitmapImageRep: sample)!.cgContext
+        context.setFillColor(NSColor.systemIndigo.cgColor)
+        context.fill(CGRect(x: 0, y: 0, width: 640, height: 360))
+        let source = root.appending(path: "Source")
+        for type in [NSBitmapImageRep.FileType.png, .jpeg, .tiff] {
+            let original = sample.representation(using: type, properties: [:])!
+            try original.write(to: source)
+            try BackgroundImage.install(source, at: copy)
+            let unchanged = try Data(contentsOf: source)
+            precondition(unchanged == original)
+            try files.removeItem(at: source)
+            let preview = try BackgroundImage.read(copy, maxPixels: 320)
+            precondition(preview.width == 320 && preview.height == 180)
+        }
+        let before = try Data(contentsOf: copy)
+        try Data("invalid".utf8).write(to: source)
+        do {
+            try BackgroundImage.install(source, at: copy)
+            preconditionFailure("Accepted an invalid picture")
+        } catch CocoaError.fileReadCorruptFile { }
+        let after = try Data(contentsOf: copy)
+        precondition(before == after)
+        print("PASS · PNG, JPEG, TIFF, independent background copy and invalid-image rollback")
+    }
+
     static func watchFixture() throws {
         let files = FileManager.default
         let unique = UUID().uuidString

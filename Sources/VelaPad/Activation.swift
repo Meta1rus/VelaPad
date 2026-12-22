@@ -347,6 +347,7 @@ import ServiceManagement
         guard owner.pad.runDialog(dialog) == .alertFirstButtonReturn else { return }
         owner.pad.setHidden(visibility.hiddenIDs)
         owner.pad.setGrid(appearance.grid)
+        appearance.applyBackground(to: owner.pad)
         if wasWatching != (downloads.state == .on) {
             UserDefaults.standard.set(downloads.state == .on, forKey: "watchDownloads")
             owner.installs.observeDownloads()
