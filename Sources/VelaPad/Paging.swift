@@ -5,7 +5,27 @@ import PadCore
     var gesture = PageSwipe()
     var preview: [TileView] = []
     var destination: Int?
-    var settling = false
+    var landing: Int?
+    var idle: Timer?
+
+    // A scroll can lose its final event when focus or the gesture changes.
+    // Keep only one inactivity timer for the entire stroke.
+    func observeInput(on view: LauncherView) {
+        let timeout: TimeInterval = 0.26
+        if let idle {
+            idle.fireDate = Date(timeIntervalSinceNow: timeout)
+            return
+        }
+        let timer = Timer(timeInterval: timeout, repeats: false) { [weak view, weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, let view, view.slide === self else { return }
+                // Discard the old velocity. A brief nudge should spring back.
+                view.finishSwipe(at: .infinity, cancelled: false)
+            }
+        }
+        idle = timer
+        RunLoop.main.add(timer, forMode: .common)
+    }
 
     func hidePreview() {
         for cell in preview {
@@ -18,9 +38,15 @@ import PadCore
 
 extension LauncherView {
     func followSwipe(delta: CGFloat, time: TimeInterval) {
-        guard pageCount > 1, !cells.isEmpty, slide?.settling != true else { return }
+        guard pageCount > 1, !cells.isEmpty, slide?.landing == nil else { return }
+        guard delta != 0 else { slide?.observeInput(on: self); return }
         let motion = slide ?? PageSlide()
-        if slide == nil { slide = motion }
+        if slide == nil {
+            deck.layer?.removeAnimation(forKey: "page")
+            deck.layer?.removeAnimation(forKey: "open")
+            slide = motion
+        }
+        motion.observeInput(on: self)
         let width = viewport.bounds.width
         motion.gesture.move(delta: delta, time: time, width: width)
         let step = motion.gesture.step
@@ -51,21 +77,17 @@ extension LauncherView {
     }
 
     func finishSwipe(at time: TimeInterval, cancelled: Bool) {
-        guard let motion = slide, !motion.settling else { return }
-        motion.settling = true
+        guard let motion = slide, motion.landing == nil else { return }
+        motion.idle?.invalidate()
+        motion.idle = nil
         let source = activePage
         let page = motion.gesture.destination(from: source, pages: pageCount, time: time, cancelled: cancelled)
+        motion.landing = page
         let width = viewport.bounds.width
         let destination = deck.bounds.minX - CGFloat(page - source) * width
         let complete: () -> Void = { [weak self, weak motion] in
             guard let self, let motion, self.slide === motion else { return }
-            self.resetSlide()
-            if page != source {
-                self.activePage = page
-                self.selected = self.searching ? 0 : nil
-                self.rebuild()
-                self.persist()
-            }
+            self.centerForInput()
         }
         guard window?.isVisible == true, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
             complete()
@@ -80,9 +102,24 @@ extension LauncherView {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { complete() }
     }
 
+    // Before hit testing or beginning a new stroke, finish a committed turn.
+    // An uncommitted preview must never receive a click or a delete command.
+    func centerForInput() {
+        guard let motion = slide else { return }
+        let page = motion.landing ?? activePage
+        resetSlide()
+        if page != activePage {
+            activePage = page
+            selected = searching ? 0 : nil
+            rebuild()
+            persist()
+        }
+    }
+
     func resetSlide() {
         guard let old = slide else { return }
         slide = nil
+        old.idle?.invalidate()
         old.hidePreview()
         deck.layer?.removeAnimation(forKey: "position")
         deck.setBoundsOrigin(.zero)

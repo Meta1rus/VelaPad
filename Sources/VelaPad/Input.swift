@@ -24,6 +24,9 @@ final class PadWindow: NSPanel {
             default: break
             }
         }
+        if event.type == .keyDown || event.type == .leftMouseDown || event.type == .rightMouseDown {
+            pad.centerForInput()
+        }
         switch event.type {
         case .flagsChanged:
             pad.optionDown = event.modifierFlags.contains(.option)
@@ -44,14 +47,14 @@ final class PadWindow: NSPanel {
 extension LauncherView {
     override func scrollWheel(with event: NSEvent) {
         guard drag.source == nil else { return }
-        if event.phase == .ended || event.phase == .cancelled {
-            finishSwipe(at: event.timestamp, cancelled: event.phase == .cancelled)
+        if event.phase.contains(.ended) || event.phase.contains(.cancelled) || !event.momentumPhase.isEmpty {
+            finishSwipe(at: event.timestamp, cancelled: event.phase.contains(.cancelled))
             return
         }
-        guard event.momentumPhase.isEmpty else { return }
         let dx = event.scrollingDeltaX, dy = event.scrollingDeltaY
         let now = event.timestamp
-        if event.phase == .began || now - scroll.last > 0.26 {
+        if event.phase.contains(.began) || now - scroll.last > 0.26 {
+            centerForInput()
             scroll.turned = false
             scroll.distance = 0
         }

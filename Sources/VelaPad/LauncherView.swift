@@ -269,6 +269,8 @@ final class LauncherView: Plane, NSSearchFieldDelegate {
     }
 
     func prepare() {
+        resetSlide()
+        scroll = ScrollState()
         folderID = nil
         selected = nil
         pinnedEdit = false
@@ -542,6 +544,7 @@ final class LauncherView: Plane, NSSearchFieldDelegate {
 
     private func updateEditing() {
         for cell in cells where cell.editing != editing { cell.editing = editing }
+        for cell in slide?.preview ?? [] where cell.editing != editing { cell.editing = editing }
     }
 
     override func mouseDown(with event: NSEvent) {

@@ -92,8 +92,12 @@ import PadCore
                                          timestamp: 0, windowNumber: window.windowNumber, context: nil,
                                          characters: "", charactersIgnoringModifiers: "", isARepeat: false,
                                          keyCode: 124)!
+            view.followSwipe(delta: -51, time: 2)
+            view.optionDown = true
+            precondition(view.slide?.preview.first?.editing == true)
             window.sendEvent(arrow)
-            precondition(view.activePage == 1)
+            precondition(view.activePage == 1 && view.slide == nil && view.deck.frame == view.viewport.bounds)
+            view.optionDown = false
             view.turn(to: 0)
             view.moveSelection(1)
             view.moveSelection(1)
@@ -345,7 +349,17 @@ extension SmokeCheck {
                           app.pad.cells.first === first, preview.alphaValue == 0,
                           app.pad.deck.bounds == app.pad.viewport.bounds,
                           app.pad.deck.frame == app.pad.viewport.bounds else { fail("reverse did not settle") }
-                    checkClose()
+                    app.pad.pinnedEdit = true
+                    app.pad.followSwipe(delta: -51, time: 2)
+                    // Simulate losing the end phase while editing, with no more input.
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.65) {
+                        guard app.pad.slide == nil, app.pad.activePage == 0, app.pad.editing,
+                              app.pad.deck.frame == app.pad.viewport.bounds, preview.alphaValue == 0,
+                              app.pad.viewport.frame.width == app.pad.bounds.width
+                        else { fail("interrupted swipe left a partial column") }
+                        print("PASS · interrupted edit gesture centered without a final scroll event")
+                        checkClose()
+                    }
                 }
             }
         }
