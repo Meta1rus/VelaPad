@@ -15,7 +15,7 @@ import PadCore
     // each bitmap until it delivers an immutable image to the main queue.
     func warm(_ apps: [Application]) {
         let version = generation
-        for app in apps.prefix(140) where cache.object(forKey: app.url as NSURL) == nil {
+        for app in apps where cache.object(forKey: app.url as NSURL) == nil {
             let url = app.url
             queue.async { [weak self] in
                 autoreleasepool {

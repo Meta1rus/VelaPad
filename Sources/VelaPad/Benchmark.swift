@@ -29,6 +29,13 @@ extension SmokeCheck {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
                 let pages = pad.pageCount
                 print("apps=\(list.count) pages=\(pages) window=\(app.window.frame.size)")
+                let tiles = pad.deck.subviews.compactMap { $0 as? TileView }
+                let active = Set(pad.cells.map(\.tile.id))
+                for tile in tiles where !active.contains(tile.tile.id) {
+                    precondition(tile.alphaValue == 0 && !tile.isAccessibilityElement())
+                    precondition(tile.hitTest(tile.frame.origin) == nil)
+                }
+                print("prepared hidden tiles=\(tiles.count - active.count)")
                 report("first page visits", (1..<pages).map { i in frame { pad.activePage = i; pad.rebuild() } })
                 report("page revisits", (0..<12).map { i in frame { pad.activePage = i % pages; pad.rebuild() } })
                 report("search changes", ["a","ap","app","ap","a","","m","ma","mac","ma","m",""].map { s in

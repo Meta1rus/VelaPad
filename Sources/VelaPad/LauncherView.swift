@@ -36,6 +36,9 @@ final class LauncherView: Plane, NSSearchFieldDelegate {
     var selected: Int? { didSet { if selected != oldValue { updateSelection() } } }
     var cells: [TileView] = []
     private var reusable: [String: TileView] = [:]
+    private let tileLimit = 164
+    private let warmLimit = Board.capacity * 4
+    private var preload: DispatchWorkItem?
     private var lastQuery = ""
     var pinnedEdit = false { didSet { updateEditing() } }
     var optionDown = false { didSet { updateEditing() } }
@@ -136,10 +139,43 @@ final class LauncherView: Plane, NSSearchFieldDelegate {
         layoutState.page = max(0, min(layoutState.page, layoutState.board.pages.count - 1))
         let pages = layoutState.board.pages
         let nearby = pages.indices.sorted { abs($0 - layoutState.page) < abs($1 - layoutState.page) }
-        let visible = nearby.prefix(4).flatMap { pages[$0] }.flatMap { $0.appIDs.prefix(9) }
-        cache.warm(visible.compactMap { apps[$0] })
+        let closest = nearby.prefix(3).flatMap { pages[$0] }
+        let members = closest.flatMap(\.children)
+        let visible = closest.flatMap { $0.appIDs.prefix(9) }
+        let icons = visible + closest.flatMap { $0.children.dropFirst(9) }
+        cache.warm(icons.prefix(tileLimit).compactMap { apps[$0] })
         rebuild()
+        let neighbors = nearby.dropFirst().prefix(2).flatMap { page in
+            pages[page].enumerated().map { ($0.offset, $0.element) }
+        }
+        let inFolders = members.prefix(warmLimit).enumerated().map { ($0.offset % Board.capacity, Tile($0.element)) }
+        preloadNext((neighbors + inFolders)[...], delay: 0.3)
         persist()
+    }
+
+    // Prime the two closest pages, then folder members used by search. Work
+    // one tile at a time and yield to any interaction with the grid.
+    private func preloadNext(_ queue: ArraySlice<(Int, Tile)>, delay: Double = 0.009) {
+        guard let (index, item) = queue.first else { preload = nil; return }
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.preload = nil
+            guard self.slide == nil, !self.searching, self.folderID == nil,
+                  self.drag.source == nil, !self.inDialog, !self.editing,
+                  self.reusable.count < self.warmLimit else { return }
+            let current = item.isFolder ? self.layoutState.board.tile(item.id) == item : self.apps[item.id] != nil
+            if self.reusable[item.id] == nil && current {
+                let cell = TileView(tile: item, owner: self, frame: self.frameForSlot(index))
+                cell.alphaValue = 0
+                cell.setAccessibilityElement(false)
+                self.deck.addSubview(cell)
+                self.reusable[item.id] = cell
+                cell.displayIfNeeded()
+            }
+            self.preloadNext(queue.dropFirst())
+        }
+        preload = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
     }
 
     func markOpened(_ id: String) {
@@ -388,6 +424,8 @@ final class LauncherView: Plane, NSSearchFieldDelegate {
     }
 
     func invalidateTiles() {
+        preload?.cancel()
+        preload = nil
         resetSlide()
         for cell in reusable.values { cell.removeFromSuperview() }
         reusable.removeAll(keepingCapacity: true)
@@ -442,8 +480,8 @@ final class LauncherView: Plane, NSSearchFieldDelegate {
             cell.setAccessibilityElement(false)
         }
         cells = tiles(items)
-        if reusable.count > 164 {
-            let unused = reusable.keys.filter { !visible.contains($0) }.prefix(reusable.count - 140)
+        if reusable.count > tileLimit {
+            let unused = reusable.keys.filter { !visible.contains($0) }.prefix(reusable.count - warmLimit)
             for id in unused { reusable.removeValue(forKey: id)?.removeFromSuperview() }
         }
         if let selected, !cells.indices.contains(selected) { self.selected = cells.isEmpty ? nil : 0 }
