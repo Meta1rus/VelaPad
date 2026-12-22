@@ -59,6 +59,21 @@ import PadCore
             let first = view.cells[0]
             view.prepare()
             precondition(view.cells[0] === first)
+            first.prepareArtwork()
+            let paints = TileView.paintCount
+            first.selected = true
+            first.dropTarget = true
+            first.editing = true
+            first.prepareArtwork()
+            first.editing = false
+            first.dropTarget = false
+            first.selected = false
+            first.prepareArtwork()
+            precondition(TileView.paintCount == paints)
+            first.invalidateArtwork()
+            first.prepareArtwork()
+            precondition(TileView.paintCount == paints + 1)
+            print("PASS · selection, drop target and editing reuse artwork · explicit refresh repaints")
             view.followSwipe(delta: -260, time: 0.1)
             precondition(view.activePage == 0 && view.pageOffset < 0)
             let next = view.slide!.preview[0]

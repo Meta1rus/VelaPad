@@ -72,18 +72,21 @@ final class TileView: NSView {
         return tile.appIDs.prefix(9).compactMap { owner.apps[$0] ?? owner.pending[$0] }.map { owner.cache.image($0) }
     }
     let removable: Bool
-    var selected = false { didSet { if selected != oldValue { needsDisplay = true } } }
-    var dropTarget = false { didSet { if dropTarget != oldValue { needsDisplay = true } } }
+    var selected = false { didSet { if selected != oldValue { updateHighlight() } } }
+    var dropTarget = false { didSet { if dropTarget != oldValue { updateHighlight() } } }
     var editing = false { didSet { if editing != oldValue { updateAnimation() } } }
     var progress: Progress? {
         didSet {
             if progress !== oldValue {
-                needsDisplay = true
+                invalidateArtwork()
                 updateRemoveButton()
             }
         }
     }
     private var removeButton: CAShapeLayer?
+    private let artwork = CALayer()
+    private var highlight: CALayer?
+    private var artworkDirty = true
     weak var owner: LauncherView?
     private var start: NSEvent?
     private var hold: Timer?
@@ -107,6 +110,7 @@ final class TileView: NSView {
         super.init(frame: frame)
         wantsLayer = true
         layerContentsRedrawPolicy = .onSetNeedsDisplay
+        layer?.addSublayer(artwork)
         toolTip = label
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
@@ -127,6 +131,68 @@ final class TileView: NSView {
     override func layout() {
         super.layout()
         if removeButton?.isHidden == false { updateRemoveButton() }
+        if selected || dropTarget { updateHighlight() }
+    }
+
+    override var wantsUpdateLayer: Bool { true }
+
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        if window?.backingScaleFactor != artwork.contentsScale { invalidateArtwork() }
+    }
+
+    func invalidateArtwork() {
+        artworkDirty = true
+        needsDisplay = true
+    }
+
+    override func updateLayer() { prepareArtwork() }
+
+    // Keep the original icon and label together through changes of visibility,
+    // column, selection or parent geometry. AppKit may discard a view's backing
+    // store when it is offscreen. The bounded tile pool owns this layer instead.
+    func prepareArtwork() {
+        let scale = window?.backingScaleFactor ?? 1
+        guard artworkDirty || artwork.bounds.size != bounds.size ||
+              artwork.contentsScale != scale || artwork.contents == nil else { return }
+        let width = Int(ceil(bounds.width * scale))
+        let height = Int(ceil(bounds.height * scale))
+        guard width > 0, height > 0, let bitmap = CGContext(data: nil, width: width,
+            height: height, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
+        else { return }
+        bitmap.translateBy(x: 0, y: CGFloat(height))
+        bitmap.scaleBy(x: scale, y: -scale)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: bitmap, flipped: true)
+        paint()
+        NSGraphicsContext.restoreGraphicsState()
+        guard let image = bitmap.makeImage() else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        artwork.frame = bounds
+        artwork.contentsScale = scale
+        artwork.contents = image
+        CATransaction.commit()
+        artworkDirty = false
+    }
+
+    private func updateHighlight() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        guard selected || dropTarget, let layer else { highlight?.isHidden = true; return }
+        let shape = highlight ?? CALayer()
+        if highlight == nil {
+            shape.cornerRadius = 19
+            shape.borderWidth = 1
+            layer.insertSublayer(shape, below: artwork)
+            highlight = shape
+        }
+        shape.frame = iconFrame.insetBy(dx: -2, dy: -2)
+        shape.backgroundColor = NSColor.white.withAlphaComponent(dropTarget ? 0.38 : 0.19).cgColor
+        shape.borderColor = NSColor.white.withAlphaComponent(dropTarget ? 0.95 : 0.38).cgColor
+        shape.isHidden = false
     }
 
     // The edit affordance is tiny compared with the Retina icon and label.
@@ -227,16 +293,11 @@ final class TileView: NSView {
         }
     }
 
-    override func draw(_ dirtyRect: NSRect) {
+    override func draw(_ dirtyRect: NSRect) { paint() }
+
+    private func paint() {
         Self.paintCount &+= 1
         let rect = iconFrame
-        if selected || dropTarget {
-            let highlight = NSBezierPath(roundedRect: rect.insetBy(dx: -2, dy: -2), xRadius: 19, yRadius: 19)
-            NSColor.white.withAlphaComponent(dropTarget ? 0.38 : 0.19).setFill()
-            highlight.fill()
-            NSColor.white.withAlphaComponent(dropTarget ? 0.95 : 0.38).setStroke()
-            highlight.stroke()
-        }
         NSGraphicsContext.current?.imageInterpolation = .high
         if tile.isFolder { drawFolder(rect) }
         else {

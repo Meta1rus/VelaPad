@@ -70,7 +70,7 @@ final class LauncherView: Plane, NSSearchFieldDelegate {
             guard badges != oldValue else { return }
             let changed = Set(badges.keys).union(oldValue.keys).filter { badges[$0] != oldValue[$0] }
             for cell in reusable.values where cell.tile.appIDs.contains(where: changed.contains) {
-                cell.needsDisplay = true
+                cell.invalidateArtwork()
             }
         }
     }
@@ -173,7 +173,7 @@ final class LauncherView: Plane, NSSearchFieldDelegate {
                 cell.setAccessibilityElement(false)
                 self.deck.addSubview(cell)
                 self.reusable[item.id] = cell
-                cell.displayIfNeeded()
+                cell.prepareArtwork()
             }
             self.preloadNext(queue.dropFirst())
         }
@@ -183,7 +183,7 @@ final class LauncherView: Plane, NSSearchFieldDelegate {
 
     func markOpened(_ id: String) {
         guard layoutState.markOpened(id) else { return }
-        for cell in reusable.values where cell.tile.appIDs.contains(id) { cell.needsDisplay = true }
+        for cell in reusable.values where cell.tile.appIDs.contains(id) { cell.invalidateArtwork() }
         persist()
     }
 

@@ -164,7 +164,7 @@ extension LauncherView {
         if oldPending != pending || oldIDs != Set(transfers.keys) {
             if drag.source == nil { rebuild() }
         } else {
-            for cell in cells where cell.progress != nil { cell.needsDisplay = true }
+            for cell in cells where cell.progress != nil { cell.invalidateArtwork() }
         }
     }
 
