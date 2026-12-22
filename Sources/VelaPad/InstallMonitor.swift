@@ -6,6 +6,11 @@ import PadCore
 @MainActor final class InstallMonitor {
     private weak var app: App?
     private let observer = AppFolderObserver()
+    private var downloadSource: DispatchSourceFileSystemObject?
+    private var downloadGeneration = 0
+    private var settling: DispatchWorkItem?
+    private(set) var readableDownloads: URL?
+    private(set) var accessPending = false
     private var subscribers: [Any] = []
     private var operations: [UUID: Progress] = [:]
     private var tick: Timer?
@@ -24,16 +29,58 @@ import PadCore
                 app?.pad.markOpened(id)
             }
         }
-        observeDirectories()
+        observer.start(Catalog.installRoots) { [weak self] in self?.app?.rescan() }
+        observeDownloads()
         for directory in Catalog.installRoots {
             subscribe(directory)
         }
     }
 
-    func observeDirectories() {
-        observer.start(Catalog.installRoots + [Catalog.downloads].compactMap { $0 }) { [weak self] in
-            self?.app?.rescan()
+    // macOS may keep open(2) waiting while the user considers the Downloads
+    // permission. Never make launching, a gesture or the installed catalog wait.
+    func observeDownloads(_ folder: URL? = Catalog.downloads) {
+        stopDownloads()
+        guard let folder else { return }
+        let token = downloadGeneration
+        accessPending = true
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let fd = open(folder.path, O_RDONLY | O_DIRECTORY)
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.downloadGeneration == token else {
+                    if fd >= 0 { Darwin.close(fd) }
+                    return
+                }
+                self.accessPending = false
+                guard fd >= 0 else { return }
+                self.readableDownloads = folder
+                let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: fd,
+                    eventMask: [.write, .rename, .delete, .extend], queue: .main)
+                source.setEventHandler { [weak self] in
+                    guard let self else { return }
+                    self.scheduleScan()
+                    // Copying a bundle in place may populate Contents after its
+                    // parent directory has already announced the new entry.
+                    self.settling?.cancel()
+                    let retry = DispatchWorkItem { [weak self] in self?.app?.rescan() }
+                    self.settling = retry
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 3, execute: retry)
+                }
+                source.setCancelHandler { Darwin.close(fd) }
+                self.downloadSource = source
+                source.resume()
+                self.app?.rescan()
+            }
         }
+    }
+
+    private func stopDownloads() {
+        downloadGeneration &+= 1
+        downloadSource?.cancel()
+        downloadSource = nil
+        settling?.cancel()
+        settling = nil
+        readableDownloads = nil
+        accessPending = false
     }
 
     private func subscribe(_ directory: URL) {
@@ -91,6 +138,7 @@ import PadCore
         tick?.invalidate()
         refresh?.cancel()
         observer.stop()
+        stopDownloads()
         subscribers.forEach { Progress.removeSubscriber($0) }
         subscribers.removeAll()
     }

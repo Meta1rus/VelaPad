@@ -78,7 +78,7 @@ import PadCore
         scanning = true
         scanAgain = false
         let extras = pad.layoutState.extras
-        let downloads = Catalog.downloads
+        let downloads = installs.readableDownloads
         scanQueue.async { [weak self] in
             let scanned = Catalog.scan(extras: extras, downloadFolder: downloads)
             DispatchQueue.main.async { [weak self] in

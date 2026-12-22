@@ -238,13 +238,28 @@ import ServiceManagement
         dialog.messageText = tr("VelaPad Settings", "Настройки VelaPad")
         dialog.informativeText = tr("Show the grid from the Dock, keyboard or trackpad.",
                                    "Открывайте сетку через Dock, клавиатуру или трекпад.")
-        let box = NSView(frame: NSRect(x: 0, y: 0, width: 364, height: 300))
+        let box = NSView(frame: NSRect(x: 0, y: 0, width: 364, height: 320))
         let downloads = NSButton(checkboxWithTitle: tr("Add apps from Downloads automatically",
             "Добавлять .app из «Загрузок» автоматически"), target: nil, action: nil)
-        downloads.frame = NSRect(x: 0, y: 270, width: 364, height: 24)
+        downloads.frame = NSRect(x: 0, y: 291, width: 364, height: 24)
         let wasWatching = Catalog.downloads != nil
         downloads.state = wasWatching ? .on : .off
         box.addSubview(downloads)
+        let access: String
+        if !wasWatching {
+            access = tr("Downloads monitoring is off", "Проверка загрузок выключена")
+        } else if owner.installs.accessPending {
+            access = tr("Waiting for macOS permission", "Ожидается разрешение macOS")
+        } else if owner.installs.readableDownloads == nil {
+            access = tr("No access. Check Privacy → Files & Folders.", "Нет доступа. Проверьте раздел «Файлы и папки».")
+        } else {
+            access = tr("Watching Downloads", "Папка «Загрузки» подключена")
+        }
+        let status = NSTextField(labelWithString: access)
+        status.frame = NSRect(x: 18, y: 270, width: 346, height: 20)
+        status.textColor = .secondaryLabelColor
+        status.font = .systemFont(ofSize: 12)
+        box.addSubview(status)
         func popup(_ text: String, _ items: [String], _ index: Int, y: CGFloat) -> NSPopUpButton {
             let label = NSTextField(labelWithString: text)
             label.frame = NSRect(x: 0, y: y + 4, width: 175, height: 20)
@@ -287,7 +302,7 @@ import ServiceManagement
         hint.font = .systemFont(ofSize: 12)
         hint.frame = NSRect(x: 18, y: 0, width: 346, height: 76)
         box.addSubview(hint)
-        let options = NSView(frame: NSRect(x: 0, y: 0, width: 364, height: 384))
+        let options = NSView(frame: NSRect(x: 0, y: 0, width: 364, height: 404))
         box.setFrameOrigin(NSPoint(x: 0, y: 84))
         options.addSubview(box)
         let note = NSTextField(wrappingLabelWithString: "")
@@ -318,7 +333,7 @@ import ServiceManagement
         guard owner.pad.runDialog(dialog) == .alertFirstButtonReturn else { return }
         if wasWatching != (downloads.state == .on) {
             UserDefaults.standard.set(downloads.state == .on, forKey: "watchDownloads")
-            owner.installs.observeDirectories()
+            owner.installs.observeDownloads()
             owner.rescan()
         }
         UserDefaults.standard.set(badges.state == .on, forKey: "dockBadges")

@@ -11,6 +11,20 @@ extension SmokeCheck {
         let ready = root.appending(path: "New.app", directoryHint: .isDirectory)
         let id = "io.github.Meta1rus.VelaPad.fixture." + unique
         try makeFixture(at: source, id: id)
+        let access = InstallMonitor()
+        access.observeDownloads(root)
+        precondition(access.accessPending)
+        let until = Date().addingTimeInterval(2)
+        while access.accessPending && Date() < until {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+        }
+        precondition(access.readableDownloads == root)
+        access.observeDownloads(root)
+        access.observeDownloads(nil)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        precondition(!access.accessPending && access.readableDownloads == nil)
+        access.stop()
+        print("PASS · background access · ignored stale access callback after disabling Downloads")
         let observer = AppFolderObserver()
         var found = false
         var callbacks = 0
