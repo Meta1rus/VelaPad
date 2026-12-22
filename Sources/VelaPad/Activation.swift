@@ -244,16 +244,25 @@ import ServiceManagement
     @objc private func trackpadSettings() {
         guard let url = URL(string: "x-apple.systempreferences:com.apple.Trackpad-Settings.extension?MoreGestures")
             else { return }
+        if NSApp.modalWindow != nil { NSApp.abortModal() }
         owner?.dismiss(deactivate: false)
         NSWorkspace.shared.open(url)
     }
 
     func settings() {
-        guard let owner, !owner.pad.inDialog else { return }
+        guard let owner, !owner.pad.inDialog, owner.pad.drag.source == nil else { return }
         owner.pad.inDialog = true
+        // The nonactivating grid can steal focus back when an AppKit popup
+        // or the picture picker closes. Keep just the settings window on screen.
+        let resumeGrid = owner.visible && owner.window.isVisible
+        if resumeGrid { owner.window.orderOut(nil) }
         defer {
             gestureFeedback = nil
             owner.pad.inDialog = false
+            if resumeGrid && owner.visible {
+                owner.window.makeKeyAndOrderFront(nil)
+                if owner.pad.folderID == nil { owner.window.makeFirstResponder(owner.pad.search) }
+            }
         }
         NSApp.unhide(nil)
         NSApp.activate()
@@ -389,7 +398,7 @@ import ServiceManagement
         tab(tr("Trackpad", "Трекпад"), trackpad)
         dialog.accessoryView = tabs
         dialog.addButton(withTitle: tr("Save", "Сохранить"))
-        dialog.addButton(withTitle: tr("Cancel", "Отменить"))
+        dialog.addButton(withTitle: tr("Cancel", "Отменить")).keyEquivalent = "\u{1b}"
         guard owner.pad.runDialog(dialog) == .alertFirstButtonReturn else { return }
         owner.pad.applyLayoutOptions(grid: appearance.grid, hidden: visibility.hiddenIDs)
         appearance.applyBackground(to: owner.pad)
