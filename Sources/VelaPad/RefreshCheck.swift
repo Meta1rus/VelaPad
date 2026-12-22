@@ -6,7 +6,7 @@ import AppKit
     private let app: App
     private let maximum: Int
     private let folder: String?
-    private let stages = ["baseline", "swipe", "edit", "search", "folder", "reopen"]
+    private let stages = ["baseline", "swipe", "vertical", "edit", "search", "folder", "reopen"]
     private var stage = 0
     private var step = -1
     private var started = 0.0
@@ -84,10 +84,10 @@ import AppKit
         }
         let t = elapsed / duration
         switch stages[stage] {
-        case "swipe", "edit":
+        case "swipe", "vertical", "edit":
             if stages[stage] == "edit" && !pad.pinnedEdit { pad.pinnedEdit = true }
             let next: CGFloat = (pad.activePage + 1 < pad.pageCount ? -1 : 1) * 240 * (1 - cos(2 * .pi * t))
-            pad.followSwipe(delta: next - position, time: now)
+            pad.followSwipe(delta: next - position, time: now, axis: stages[stage] == "vertical" ? .vertical : .horizontal)
             position = next
         case "search":
             let inputs = ["a","ap","app","ap","a","","m","ma","mac","ma","m",""]

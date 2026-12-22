@@ -8,7 +8,23 @@ extension NSView {
     }
 }
 
+enum PageAxis {
+    case horizontal, vertical
+
+    func span(_ rect: NSRect) -> CGFloat { self == .vertical ? rect.height : rect.width }
+    func point(_ amount: CGFloat) -> NSPoint {
+        self == .vertical ? NSPoint(x: 0, y: amount) : NSPoint(x: amount, y: 0)
+    }
+
+    func translation(_ amount: CGFloat) -> CATransform3D {
+        let p = point(amount)
+        return CATransform3DMakeTranslation(p.x, p.y, 0)
+    }
+}
+
 @MainActor final class PageSlide {
+    let axis: PageAxis
+    init(axis: PageAxis) { self.axis = axis }
     var gesture = PageSwipe()
     var preview: [TileView] = []
     var destination: Int?
@@ -53,15 +69,39 @@ extension NSView {
 }
 
 extension LauncherView {
-    var pageOffset: CGFloat { viewport.layer?.sublayerTransform.m41 ?? 0 }
+    // Keep moving rows out of the search and page controls. Soften their
+    // edges only while scrolling vertically so stationary icons stay sharp.
+    func fadeScrollingRows(discrete: Bool) {
+        guard let layer = viewport.layer else { return }
+        let edge = CAGradientLayer()
+        edge.frame = layer.bounds
+        edge.startPoint = CGPoint(x: 0.5, y: 0)
+        edge.endPoint = CGPoint(x: 0.5, y: 1)
+        edge.colors = [NSColor.clear.cgColor, NSColor.black.cgColor,
+                       NSColor.black.cgColor, NSColor.clear.cgColor]
+        let fraction = min(0.13, tileSize.height / max(1, layer.bounds.height) * 0.36)
+        edge.locations = [0, NSNumber(value: Double(fraction)), NSNumber(value: 1 - Double(fraction)), 1]
+        layer.mask = edge
+        if discrete {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) { [weak layer, weak edge] in
+                if layer?.mask === edge { layer?.mask = nil }
+            }
+        }
+    }
+
+    var pageOffset: CGFloat {
+        guard let transform = pageTrack.layer?.sublayerTransform else { return 0 }
+        return slide?.axis == .vertical ? transform.m42 : transform.m41
+    }
 
     // AppKit still owns the frames and hit testing of all tiles. Compositing
     // their common parent avoids re-laying out two pages on every scroll event.
-    private func movePage(to x: CGFloat) {
-        guard pageOffset != x else { return }
+    private func movePage(to offset: CGFloat) {
+        let transform = (slide?.axis ?? .horizontal).translation(offset)
+        guard let layer = pageTrack.layer, !CATransform3DEqualToTransform(layer.sublayerTransform, transform) else { return }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        viewport.layer?.sublayerTransform = CATransform3DMakeTranslation(x, 0, 0)
+        layer.sublayerTransform = transform
         CATransaction.commit()
     }
 
@@ -72,18 +112,20 @@ extension LauncherView {
         movePage(to: offset)
     }
 
-    func followSwipe(delta: CGFloat, time: TimeInterval) {
+    func followSwipe(delta: CGFloat, time: TimeInterval, axis: PageAxis = .horizontal) {
         guard pageCount > 1, !cells.isEmpty, slide?.landing == nil else { return }
         guard delta != 0 else { slide?.observeInput(on: self); return }
-        let motion = slide ?? PageSlide()
+        let motion = slide ?? PageSlide(axis: axis)
         if slide == nil {
             deck.layer?.removeAnimation(forKey: "page")
             deck.layer?.removeAnimation(forKey: "open")
+            viewport.layer?.mask = nil
+            if axis == .vertical { fadeScrollingRows(discrete: false) }
             slide = motion
         }
         motion.observeInput(on: self)
-        let width = viewport.bounds.width
-        motion.gesture.move(delta: delta, time: time, width: width)
+        let span = motion.axis.span(viewport.bounds)
+        motion.gesture.move(delta: delta, time: time, width: span)
         let step = motion.gesture.step
         let target = activePage + step
         let possible = (0..<pageCount).contains(target)
@@ -93,9 +135,10 @@ extension LauncherView {
             motion.hidePreview()
             // Moving views between parents discards their rendered Retina layers.
             // Give the same deck a second page, clipped by the fixed viewport.
-            let offset = possible ? CGFloat(step) * width : 0
-            deck.setFrameSize(NSSize(width: width + abs(offset), height: viewport.bounds.height))
-            deck.setBoundsOrigin(NSPoint(x: min(0, offset), y: 0))
+            let offset = motion.axis.point(possible ? CGFloat(step) * span : 0)
+            deck.setFrameSize(NSSize(width: viewport.bounds.width + abs(offset.x),
+                                     height: viewport.bounds.height + abs(offset.y)))
+            deck.setBoundsOrigin(NSPoint(x: min(0, offset.x), y: min(0, offset.y)))
             deck.setFrameOrigin(deck.bounds.origin)
             if possible {
                 // Peek without changing selection, the saved layout or the page indicators.
@@ -106,7 +149,7 @@ extension LauncherView {
                 motion.preview = self.tiles(tiles, previewOffset: offset)
             }
         }
-        let shift = motion.gesture.offset(width: width, hasNeighbor: possible)
+        let shift = motion.gesture.offset(width: span, hasNeighbor: possible)
         let scale = window?.backingScaleFactor ?? 1
         let offset = (shift * scale).rounded() / scale
         // Show the first movement immediately. Subsequent touch events share
@@ -132,21 +175,21 @@ extension LauncherView {
         let source = activePage
         let page = motion.gesture.destination(from: source, pages: pageCount, time: time, cancelled: cancelled)
         motion.landing = page
-        let width = viewport.bounds.width
-        let destination = -CGFloat(page - source) * width
+        let span = motion.axis.span(viewport.bounds)
+        let destination = -CGFloat(page - source) * span
         let complete: () -> Void = { [weak self, weak motion] in
             guard let self, let motion, self.slide === motion else { return }
             self.centerForInput()
         }
         guard window?.isVisible == true, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
-              let layer = viewport.layer, pageOffset != destination else {
+              let layer = pageTrack.layer, pageOffset != destination else {
             complete()
             return
         }
         let glide = CABasicAnimation(keyPath: "sublayerTransform")
         glide.fromValue = layer.sublayerTransform
-        glide.toValue = CATransform3DMakeTranslation(destination, 0, 0)
-        glide.duration = min(0.22, max(0.09, abs(pageOffset - destination) / width * 0.24))
+        glide.toValue = motion.axis.translation(destination)
+        glide.duration = min(0.22, max(0.09, abs(pageOffset - destination) / span * 0.24))
         glide.timingFunction = CAMediaTimingFunction(name: .easeOut)
         glide.preferredFrameRateRange = motionRate
         CATransaction.begin()
@@ -177,7 +220,8 @@ extension LauncherView {
         slide = nil
         old.stopFrames()
         old.hidePreview()
-        viewport.layer?.removeAnimation(forKey: "settle")
+        viewport.layer?.mask = nil
+        pageTrack.layer?.removeAnimation(forKey: "settle")
         movePage(to: 0)
         deck.setBoundsOrigin(.zero)
         deck.frame = viewport.bounds

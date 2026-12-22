@@ -45,6 +45,7 @@ final class LauncherView: Plane, NSSearchFieldDelegate {
     var editing: Bool { pinnedEdit || optionDown }
     var slide: PageSlide?
     let viewport = Plane()
+    let pageTrack = Plane()
     let deck = Plane()
     let panel = Plane()
     let search = NSSearchField()
@@ -90,7 +91,10 @@ final class LauncherView: Plane, NSSearchFieldDelegate {
         for view in [shade, panel, viewport, search, titleField, dots, message] { addSubview(view) }
         viewport.wantsLayer = true
         viewport.layer?.masksToBounds = true
-        viewport.addSubview(deck)
+        viewport.addSubview(pageTrack)
+        pageTrack.wantsLayer = true
+        pageTrack.layer?.masksToBounds = false
+        pageTrack.addSubview(deck)
         deck.wantsLayer = true
         panel.round(34, fill: NSColor(white: 0.08, alpha: 0.49), border: .white.withAlphaComponent(0.21))
         search.placeholderString = tr("Search", "Поиск")
@@ -454,7 +458,8 @@ final class LauncherView: Plane, NSSearchFieldDelegate {
         tileSize = NSSize(width: grid.width / CGFloat(columns), height: grid.height / CGFloat(rows))
         viewport.frame = folder ? grid.insetBy(dx: -10, dy: 0) :
             NSRect(x: bounds.minX, y: grid.minY, width: bounds.width, height: grid.height)
-        deck.frame = viewport.bounds
+        pageTrack.frame = viewport.bounds
+        deck.frame = pageTrack.bounds
         panel.frame = NSRect(x: grid.minX - 25, y: grid.minY - 67, width: grid.width + 50, height: grid.height + 118)
         titleField.frame = NSRect(x: grid.midX - grid.width * 0.39, y: grid.minY - 50,
                                   width: grid.width * 0.78, height: 36)
@@ -483,10 +488,10 @@ final class LauncherView: Plane, NSSearchFieldDelegate {
 
     // Keep layer contents attached between visits. Rebuilding the entire view
     // hierarchy makes AppKit render every icon and text shadow on each keystroke.
-    func tiles(_ items: [Tile], previewOffset: CGFloat = 0) -> [TileView] {
-        let preview = previewOffset != 0
+    func tiles(_ items: [Tile], previewOffset: NSPoint = .zero) -> [TileView] {
+        let preview = previewOffset != .zero
         return items.enumerated().map { i, item in
-            let frame = frameForSlot(i).offsetBy(dx: previewOffset, dy: 0)
+            let frame = frameForSlot(i).offsetBy(dx: previewOffset.x, dy: previewOffset.y)
             let cell: TileView
             if let cached = reusable[item.id], cached.tile == item {
                 cell = cached
@@ -509,11 +514,12 @@ final class LauncherView: Plane, NSSearchFieldDelegate {
         }
     }
 
-    func rebuild(transition: Int = 0, zoom: Bool = false) {
+    func rebuild(transition: Int = 0, zoom: Bool = false, axis: PageAxis = .horizontal) {
         guard bounds.width > 0 else { return }
         for view in [panel, viewport, titleField, dots] { view.layer?.removeAnimation(forKey: "folderOpen") }
         resetSlide()
         positionControls()
+        viewport.layer?.mask = nil
         let items = pageItems()
         if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion && (transition != 0 || zoom) {
             let animation: CAAnimation
@@ -524,8 +530,10 @@ final class LauncherView: Plane, NSSearchFieldDelegate {
                 animation = reveal
             } else {
                 let push = CATransition()
+                if axis == .vertical { fadeScrollingRows(discrete: true) }
                 push.type = .push
-                push.subtype = transition < 0 ? .fromLeft : .fromRight
+                if axis == .vertical { push.subtype = transition < 0 ? .fromTop : .fromBottom }
+                else { push.subtype = transition < 0 ? .fromLeft : .fromRight }
                 animation = push
             }
             animation.duration = 0.17
@@ -586,12 +594,12 @@ final class LauncherView: Plane, NSSearchFieldDelegate {
 
     @objc private func clickedPage(_ sender: PageDot) { turn(to: sender.tag) }
 
-    func turn(to page: Int) {
+    func turn(to page: Int, axis: PageAxis = .horizontal) {
         guard (0..<pageCount).contains(page), page != activePage else { return }
         let direction = page - activePage
         activePage = page
         selected = searching ? 0 : nil
-        rebuild(transition: direction)
+        rebuild(transition: direction, axis: axis)
         if drag.source == nil { persist() }
     }
 

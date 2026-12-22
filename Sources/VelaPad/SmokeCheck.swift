@@ -75,6 +75,7 @@ import PadCore
         precondition(view.pending.isEmpty && view.layoutState == initial)
         if view.pageCount > 1 {
             try checkPageEdges(view, export: export)
+            checkWheel(view)
             let first = view.cells[0]
             view.prepare()
             precondition(view.cells[0] === first)
@@ -245,6 +246,34 @@ import PadCore
             print("PASS · temporary layout import · backup · undo")
         }
         print("PASS · \(apps.count) apps · \(board.pages.count) pages · swipe and cancel · keys · transfers · search · group · rename · extract · persistence")
+    }
+
+    private static func checkWheel(_ view: LauncherView) {
+        let old = view.layoutState
+        let first = view.activePage
+        func wheel(_ y: CGFloat, _ time: TimeInterval) {
+            view.scrollInput(dx: 0, dy: y, precise: false, phase: [], momentum: [], now: time)
+        }
+        wheel(-3, 5)
+        precondition(view.activePage == first + 1)
+        wheel(-1, 5.005)
+        precondition(view.activePage == first + 1)
+        wheel(1, 5.03)
+        precondition(view.activePage == first)
+        view.followSwipe(delta: -280, time: 6, axis: .vertical)
+        precondition(view.slide?.axis == .vertical && view.pageOffset < 0)
+        precondition(view.slide!.preview[0].frame.minY >= view.viewport.bounds.height)
+        view.finishSwipe(at: 6.05, cancelled: false)
+        precondition(view.activePage == first + 1)
+        view.scrollInput(dx: 0, dy: -90, precise: true, phase: [], momentum: .changed, now: 6.06)
+        precondition(view.activePage == first + 1)
+        view.followSwipe(delta: 280, time: 7, axis: .vertical)
+        view.finishSwipe(at: 7.07, cancelled: false)
+        precondition(view.layoutState == old && view.deck.frame == view.viewport.bounds)
+        precondition(CATransform3DIsIdentity(view.pageTrack.layer!.sublayerTransform))
+        precondition(view.viewport.layer?.mask == nil)
+        view.prepare()
+        print("PASS · wheel down, burst, reverse, vertical preview, momentum and return")
     }
 
     private static func checkGridOptions(_ view: LauncherView) throws {

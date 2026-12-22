@@ -5,6 +5,8 @@ struct ScrollState {
     var distance: CGFloat = 0
     var last: TimeInterval = 0
     var turned = false
+    var lastWheelTurn = -Double.infinity
+    var lastStep = 0
 }
 
 final class PadWindow: NSPanel {
@@ -47,32 +49,52 @@ final class PadWindow: NSPanel {
 
 extension LauncherView {
     override func scrollWheel(with event: NSEvent) {
+        scrollInput(dx: event.scrollingDeltaX, dy: event.scrollingDeltaY,
+                    precise: event.hasPreciseScrollingDeltas, phase: event.phase,
+                    momentum: event.momentumPhase, now: event.timestamp)
+    }
+
+    func scrollInput(dx: CGFloat, dy: CGFloat, precise: Bool, phase: NSEvent.Phase,
+                     momentum: NSEvent.Phase, now: TimeInterval) {
         guard drag.source == nil else { return }
-        if event.phase.contains(.ended) || event.phase.contains(.cancelled) || !event.momentumPhase.isEmpty {
-            finishSwipe(at: event.timestamp, cancelled: event.phase.contains(.cancelled))
+        if phase.contains(.ended) || phase.contains(.cancelled) || !momentum.isEmpty {
+            finishSwipe(at: now, cancelled: phase.contains(.cancelled))
             return
         }
-        let dx = event.scrollingDeltaX, dy = event.scrollingDeltaY
-        let now = event.timestamp
-        if event.phase.contains(.began) || now - scroll.last > 0.26 {
+        if phase.contains(.began) || now - scroll.last > 0.26 {
             centerForInput()
             scroll.turned = false
             scroll.distance = 0
         }
         scroll.last = now
-        guard !scroll.turned else { return }
-        if event.hasPreciseScrollingDeltas, !event.phase.isEmpty,
-           !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
-           slide != nil || abs(dx) > abs(dy) {
-            followSwipe(delta: dx, time: now)
+        let axis = slide?.axis ?? (abs(dy) > abs(dx) ? PageAxis.vertical : .horizontal)
+        let delta = axis == .vertical ? dy : dx
+        if phase.isEmpty {
+            // Mouse wheels have no end phase. Never require a long pause
+            // between notches or let one accelerated event skip several pages.
+            guard delta != 0 else { return }
+            if delta * scroll.distance < 0 { scroll.distance = 0 }
+            scroll.distance += delta
+            let step = delta < 0 ? 1 : -1
+            guard abs(scroll.distance) >= (precise ? 30 : 0.5),
+                  step != scroll.lastStep || now - scroll.lastWheelTurn >= 0.075 else { return }
+            scroll.distance = 0
+            scroll.lastStep = step
+            scroll.lastWheelTurn = now
+            centerForInput()
+            turn(to: activePage + step, axis: axis)
             return
         }
-        let delta = abs(dx) > abs(dy) ? dx : dy
+        guard !scroll.turned else { return }
+        if precise && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            followSwipe(delta: delta, time: now, axis: axis)
+            return
+        }
         if delta * scroll.distance < 0 { scroll.distance = 0 }
         scroll.distance += delta
-        if abs(scroll.distance) >= (event.hasPreciseScrollingDeltas ? 30 : 0.5) {
+        if abs(scroll.distance) >= (precise ? 30 : 0.5) {
             scroll.turned = true
-            turn(to: activePage + (scroll.distance < 0 ? 1 : -1))
+            turn(to: activePage + (scroll.distance < 0 ? 1 : -1), axis: axis)
         }
     }
 

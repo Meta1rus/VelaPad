@@ -88,6 +88,9 @@ extension SmokeCheck {
                             exportLayers(pad, to: URL(fileURLWithPath: path).appending(path: name + ".png"))
                             pad.resetSlide()
                         }
+                        _ = frame { pad.followSwipe(delta: -250, time: 0.1, axis: .vertical) }
+                        exportLayers(pad, to: URL(fileURLWithPath: path).appending(path: "vertical.png"))
+                        pad.resetSlide()
                     }
                     _ = frame { pad.followSwipe(delta: delta * 0.6, time: 0.1) }
                     print("horizontal clip inset=\(pad.viewport.frame.minX) pt")
