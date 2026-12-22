@@ -65,6 +65,27 @@ extension LauncherView {
         NSWorkspace.shared.activateFileViewerSelecting([app.url])
     }
 
+    func rename(_ item: Tile) {
+        guard !inDialog, drag.source == nil else { return }
+        if item.isFolder { openFolder(item.id, rename: true); return }
+        guard let app = apps[item.id] else { return }
+        let dialog = NSAlert()
+        dialog.messageText = tr("Rename in VelaPad", "Переименовать в VelaPad")
+        dialog.informativeText = tr("The Finder name will stay “\(app.name)”. You can search by either name.",
+            "В Finder сохранится название «\(app.name)». В поиске VelaPad будут работать оба названия.")
+        dialog.icon = cache.image(app)
+        let field = NSTextField(string: label(for: app))
+        field.frame = NSRect(x: 0, y: 0, width: 320, height: 26)
+        field.placeholderString = app.name
+        field.setAccessibilityLabel(tr("App name", "Название приложения"))
+        dialog.accessoryView = field
+        dialog.addButton(withTitle: tr("Save", "Сохранить"))
+        dialog.addButton(withTitle: tr("Cancel", "Отменить")).keyEquivalent = "\u{1B}"
+        dialog.window.initialFirstResponder = field
+        if runDialog(dialog) == .alertFirstButtonReturn { setLabel(item.id, to: field.stringValue) }
+        window?.makeFirstResponder(folderID == nil ? search : self)
+    }
+
     func openStore() {
         close()
         NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/App Store.app"))
@@ -118,13 +139,18 @@ extension LauncherView {
             menu.addItem(.separator())
         } else if let tile {
             menu.addItem(ActionItem(tr("Open", "Открыть")) { self.activate(tile) })
+            menu.addItem(ActionItem(tr("Rename…", "Переименовать…")) { self.rename(tile) })
             if tile.isFolder {
-                menu.addItem(ActionItem(tr("Rename", "Переименовать")) { self.openFolder(tile.id, rename: true) })
                 menu.addItem(ActionItem(tr("Ungroup", "Расформировать папку")) {
                     self.change { $0.dissolve(tile.id) }
                     self.rebuild()
                 })
             } else {
+                if layoutState.labels?[tile.id] != nil {
+                    menu.addItem(ActionItem(tr("Restore original name", "Вернуть исходное название")) {
+                        self.setLabel(tile.id, to: "")
+                    })
+                }
                 menu.addItem(ActionItem(tr("Show in Finder", "Показать в Finder")) { self.reveal(tile.id) })
                 if let folderID, let pos = layoutState.board.position(folderID) {
                     menu.addItem(ActionItem(tr("Move out of folder", "Вынести из папки")) {

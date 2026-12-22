@@ -15,6 +15,11 @@ struct Application: Equatable {
 
     var indexEntry: IndexEntry { IndexEntry(id: id, name: name, aliases: aliases) }
 
+    func entry(label: String?) -> IndexEntry {
+        guard let label else { return indexEntry }
+        return IndexEntry(id: id, name: label, aliases: [name] + aliases)
+    }
+
     var group: (id: String, name: String)? {
         if store, category == "public.app-category.games" || category.hasSuffix("-games") {
             return (Board.gamesID, tr("Games", "Игры"))
@@ -126,6 +131,15 @@ struct SavedLayout: Codable, Equatable {
     var board = Board()
     var extras: [URL] = []
     var page = 0
+    var labels: [String: String]?
+
+    mutating func rename(_ app: Application, to value: String) {
+        let line = value.components(separatedBy: .newlines).joined(separator: " ")
+        let title = String(line.trimmingCharacters(in: .whitespacesAndNewlines).prefix(80))
+        var overrides = labels ?? [:]
+        overrides[app.id] = title.isEmpty || title == app.name ? nil : title
+        labels = overrides.isEmpty ? nil : overrides
+    }
     // Omit empty marks so existing layout files stay byte-for-byte unchanged.
     private(set) var newInstalls: [String]?
 

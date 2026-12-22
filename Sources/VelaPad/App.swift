@@ -217,7 +217,7 @@ import PadCore
         menu.addItem(.separator())
         for entry in pad.index {
             guard let app = pad.apps[entry.id] else { continue }
-            let item = ActionItem(app.name) { [weak self] in self?.pad.activate(Tile(app.id)) }
+            let item = ActionItem(pad.label(for: app)) { [weak self] in self?.pad.activate(Tile(app.id)) }
             let image = pad.cache.image(app).copy() as? NSImage
             image?.size = NSSize(width: 18, height: 18)
             item.image = image

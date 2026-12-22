@@ -92,7 +92,8 @@ final class TileView: NSView {
     init(tile: Tile, owner: LauncherView, frame: NSRect) {
         self.tile = tile
         self.owner = owner
-        self.label = tile.title ?? owner.apps[tile.id]?.name ?? owner.pending[tile.id]?.name ?? ""
+        self.label = tile.title ?? owner.apps[tile.id].map { owner.label(for: $0) }
+            ?? owner.pending[tile.id]?.name ?? ""
         self.removable = !tile.isFolder && owner.apps[tile.id]?.canTrash == true
         super.init(frame: frame)
         wantsLayer = true

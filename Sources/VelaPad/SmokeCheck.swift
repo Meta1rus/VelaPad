@@ -113,6 +113,23 @@ import PadCore
             }
         }
         if let sample = apps.first {
+            view.setLabel(sample.id, to: "   Мой ярлык   ")
+            precondition(view.label(for: sample) == "Мой ярлык")
+            view.search.stringValue = "Мой ярлык"
+            view.searchChanged()
+            precondition(view.cells.first?.label == "Мой ярлык")
+            view.search.stringValue = sample.name
+            view.searchChanged()
+            precondition(view.cells.contains(where: { $0.tile.id == sample.id && $0.label == "Мой ярлык" }))
+            let data = try JSONEncoder().encode(view.layoutState)
+            let decoded = try JSONDecoder().decode(SavedLayout.self, from: data)
+            precondition(decoded.labels?[sample.id] == "Мой ярлык")
+            view.undoChange()
+            precondition(view.label(for: sample) == sample.name && view.layoutState == initial)
+            view.setLabel(sample.id, to: "Test")
+            view.setLabel(sample.id, to: "")
+            precondition(view.layoutState.labels == nil)
+            print("PASS · local app name · search by both names · persistence · undo · reset")
             view.search.stringValue = sample.name
             view.searchChanged()
             precondition(view.cells.first?.label == sample.name)

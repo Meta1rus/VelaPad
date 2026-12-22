@@ -107,6 +107,9 @@ extension LauncherView {
         }
         if cmd && key == 9 && folderID != nil { closeFolder() }
         switch key {
+        case 120:
+            if let i = selected, cells.indices.contains(i) { rename(cells[i].tile) }
+            else if folderID != nil { titleField.selectText(nil) }
         case 53:
             if pinnedEdit { pinnedEdit = false }
             else if searching { clearSearch(); rebuild() }

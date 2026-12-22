@@ -71,7 +71,7 @@ final class LauncherView: Plane, NSSearchFieldDelegate {
     var transfers: [String: Progress] = [:]
     var drag = DragState()
     var scroll = ScrollState()
-    private var undoLayouts: [(board: Board, page: Int)] = []
+    private var undoLayouts: [SavedLayout] = []
     private var saved: SavedLayout?
     private var lastSize = NSSize.zero
     var inDialog = false
@@ -128,7 +128,7 @@ final class LauncherView: Plane, NSSearchFieldDelegate {
         let previous = Set(apps.keys)
         apps = Dictionary(uniqueKeysWithValues: list.map { ($0.id, $0) })
         if previous != Set(apps.keys) { undoLayouts.removeAll() }
-        index = list.map(\.indexEntry)
+        rebuildIndex()
         let running = Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
         layoutState.markInstalls(list, running: running)
         Catalog.update(&layoutState.board, using: list)
@@ -156,13 +156,37 @@ final class LauncherView: Plane, NSSearchFieldDelegate {
         } catch { alert(error.localizedDescription) }
     }
 
-    func change(_ edit: (inout Board) -> Void) {
-        let before = layoutState.board
-        edit(&layoutState.board)
-        if before != layoutState.board {
-            undoLayouts.append((before, layoutState.page))
-            if undoLayouts.count > 30 { undoLayouts.removeFirst() }
+    func label(for app: Application) -> String { layoutState.labels?[app.id] ?? app.name }
+
+    private func rebuildIndex() {
+        let ordered = apps.values.sorted {
+            let order = label(for: $0).localizedStandardCompare(label(for: $1))
+            return order == .orderedSame ? $0.id < $1.id : order == .orderedAscending
         }
+        index = ordered.map { $0.entry(label: layoutState.labels?[$0.id]) }
+    }
+
+    private func remember(_ before: SavedLayout) {
+        undoLayouts.append(before)
+        if undoLayouts.count > 30 { undoLayouts.removeFirst() }
+    }
+
+    func setLabel(_ id: String, to title: String) {
+        guard let app = apps[id] else { return }
+        let before = layoutState
+        layoutState.rename(app, to: title)
+        guard before.labels != layoutState.labels else { return }
+        remember(before)
+        reusable.removeValue(forKey: id)?.removeFromSuperview()
+        rebuildIndex()
+        persist()
+        rebuild()
+    }
+
+    func change(_ edit: (inout Board) -> Void) {
+        let before = layoutState
+        edit(&layoutState.board)
+        if before.board != layoutState.board { remember(before) }
         layoutState.page = min(layoutState.page, max(0, layoutState.board.pages.count - 1))
         persist()
     }
@@ -171,6 +195,11 @@ final class LauncherView: Plane, NSSearchFieldDelegate {
         guard let restored = undoLayouts.popLast() else { return }
         layoutState.board = restored.board
         layoutState.page = restored.page
+        if layoutState.labels != restored.labels {
+            layoutState.labels = restored.labels
+            invalidateTiles()
+            rebuildIndex()
+        }
         folderID = nil
         pinnedEdit = false
         clearSearch()
@@ -194,8 +223,7 @@ final class LauncherView: Plane, NSSearchFieldDelegate {
         }
         // Keep the previous grid in memory until the replacement is safely on disk.
         try replacement.write(at: storeURL)
-        undoLayouts.append((layoutState.board, layoutState.page))
-        if undoLayouts.count > 30 { undoLayouts.removeFirst() }
+        remember(layoutState)
         layoutState = replacement
         saved = replacement
         prepare()
