@@ -23,6 +23,13 @@ import ServiceManagement
     private var globalGesture: Any?
     private var localGesture: Any?
     private var pinch = Pinch()
+    private var health: Timer?
+    private var workspaceTokens: [NSObjectProtocol] = []
+    private var sleeping = false
+    private var inactiveSession = false
+    private var screensAsleep = false
+    private var lastGesture = -Double.infinity
+    private var suspended: Bool { sleeping || inactiveSession || screensAsleep }
 
     private var shortcutIndex: Int { UserDefaults.standard.integer(forKey: "shortcut") }
     private var cornerIndex: Int { UserDefaults.standard.integer(forKey: "corner") }
@@ -30,6 +37,8 @@ import ServiceManagement
 
     func start(_ app: App) {
         owner = app
+        UserDefaults.standard.register(defaults: ["pinch": true])
+        watchWorkspace()
         var type = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
         let context = Unmanaged.passUnretained(self).toOpaque()
         InstallEventHandler(GetApplicationEventTarget(), { _, event, context -> OSStatus in
@@ -52,10 +61,38 @@ import ServiceManagement
         if let hotKey { UnregisterEventHotKey(hotKey); self.hotKey = nil }
         if let handler { RemoveEventHandler(handler); self.handler = nil }
         cornerTimer?.invalidate()
+        let center = NSWorkspace.shared.notificationCenter
+        for token in workspaceTokens { center.removeObserver(token) }
+        workspaceTokens.removeAll()
         clearMonitors()
     }
 
+    private func watchWorkspace() {
+        let center = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.willSleepNotification, NSWorkspace.didWakeNotification,
+                     NSWorkspace.screensDidSleepNotification, NSWorkspace.screensDidWakeNotification,
+                     NSWorkspace.sessionDidResignActiveNotification, NSWorkspace.sessionDidBecomeActiveNotification] {
+            workspaceTokens.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    switch name {
+                    case NSWorkspace.willSleepNotification: self.sleeping = true
+                    case NSWorkspace.didWakeNotification: self.sleeping = false
+                    case NSWorkspace.screensDidSleepNotification: self.screensAsleep = true
+                    case NSWorkspace.screensDidWakeNotification: self.screensAsleep = false
+                    case NSWorkspace.sessionDidResignActiveNotification: self.inactiveSession = true
+                    default: self.inactiveSession = false
+                    }
+                    self.configureGestures()
+                }
+            })
+        }
+    }
+
     private func clearMonitors() {
+        Trackpad.shared.stop()
+        health?.invalidate()
+        health = nil
         if let globalGesture { NSEvent.removeMonitor(globalGesture); self.globalGesture = nil }
         if let localGesture { NSEvent.removeMonitor(localGesture); self.localGesture = nil }
     }
@@ -79,10 +116,25 @@ import ServiceManagement
                 MainActor.assumeIsolated { self?.checkCorner() }
             }
         }
+        configureGestures()
+    }
+
+    private func configureGestures() {
         clearMonitors()
         pinch = Pinch()
-        if gestures {
-            // Observe only indirect gesture events. Never register for keys or record touches.
+        guard gestures && !suspended else { return }
+        let count = Trackpad.shared.start { [weak self] direction in self?.perform(direction) }
+        if count >= 0 {
+            let check = Timer.scheduledTimer(withTimeInterval: 8, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    if !Trackpad.shared.running { self?.configureGestures() }
+                }
+            }
+            check.tolerance = 1.5
+            health = check
+        }
+        if count <= 0 {
+            // Fallback when no direct device is available. Never listen to both sources at once.
             globalGesture = NSEvent.addGlobalMonitorForEvents(matching: .gesture) { [weak self] event in
                 self?.track(event)
             }
@@ -99,8 +151,22 @@ import ServiceManagement
             $0.type == .indirect && $0.phase.isSubset(of: .touching)
         }.map(\.normalizedPosition)
         guard let direction = pinch.update(points, at: event.timestamp) else { return }
-        if (direction == .inward && !owner.visible) || (direction == .outward && owner.visible) {
-            owner.toggle()
+        perform(direction)
+    }
+
+    func perform(_ direction: Pinch.Direction) {
+        guard let owner, !suspended, !owner.pad.inDialog, owner.pad.drag.source == nil,
+              NSEvent.pressedMouseButtons == 0 else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        guard now - lastGesture > 0.28 else { return }
+        switch direction {
+        case .inward where !owner.visible:
+            lastGesture = now
+            owner.present()
+        case .outward where owner.visible:
+            lastGesture = now
+            owner.dismiss()
+        default: break
         }
     }
 
@@ -160,14 +226,16 @@ import ServiceManagement
         let registered = SMAppService.mainApp.status == .enabled
         login.state = registered ? .on : .off
         box.addSubview(login)
-        let gesture = NSButton(checkboxWithTitle: tr("Four-finger pinch (experimental)",
-                                                "Сведение четырёх пальцев (эксперимент)"), target: nil, action: nil)
+        let gesture = NSButton(checkboxWithTitle: tr("Four-finger pinch and spread",
+                                                "Сведение и разведение четырёх пальцев"), target: nil, action: nil)
         gesture.frame = NSRect(x: 0, y: 61, width: 364, height: 24)
         gesture.state = gestures ? .on : .off
         box.addSubview(gesture)
-        let hint = NSTextField(wrappingLabelWithString: tr(
-            "Works when macOS passes trackpad gestures to VelaPad. If your keyboard uses media keys, press Fn with F4.",
-            "Жест работает, когда macOS передаёт касания трекпада. Если F4 выполняет системное действие, нажмите Fn и F4."))
+        let mode = !gestures ? tr("Off", "Выключено") : Trackpad.shared.running
+            ? tr("Trackpad connected", "Трекпад подключён") : tr("AppKit fallback", "Резервный режим AppKit")
+        let hint = NSTextField(wrappingLabelWithString: mode + ". " + tr(
+            "Pinch your thumb and three fingers to open. Spread to close. If two launchers appear, check competing gestures.",
+            "Сведите большой и три других пальца, чтобы открыть меню. Разведите их, чтобы закрыть. Один жест может быть назначен и в других программах."))
         hint.textColor = .secondaryLabelColor
         hint.font = .systemFont(ofSize: 12)
         hint.frame = NSRect(x: 0, y: 0, width: 364, height: 55)
