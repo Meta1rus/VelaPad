@@ -38,6 +38,18 @@ package struct Tile: Codable, Equatable, Identifiable {
     }
 }
 
+package struct HiddenTile: Codable, Equatable {
+    package let id: String
+    fileprivate let page: Int
+    fileprivate let slot: Int
+    fileprivate let onlyTile: Bool
+    fileprivate let next: String?
+    fileprivate let folder: String?
+    fileprivate let name: String?
+    fileprivate let child: Int?
+    fileprivate let nextChild: String?
+}
+
 package struct Board: Codable, Equatable {
     package static let columns = 7
     package static let rows = 5
@@ -168,6 +180,46 @@ package struct Board: Codable, Equatable {
         pages[p][i].children.removeAll { $0 == id }
         if pages[p][i].children.isEmpty { pages[p].remove(at: i) }
         return Tile(id)
+    }
+
+    // Save neighbors so an app can return to its original position after a resize.
+    package mutating func hide(_ id: String) -> HiddenTile? {
+        guard let (page, slot) = position(id) else { return nil }
+        let tile = pages[page][slot]
+        guard !tile.isFolder || tile.id != id else { return nil }
+        let child = tile.children.firstIndex(of: id)
+        let place = HiddenTile(id: id, page: page, slot: slot, onlyTile: pages[page].count == 1,
+                               next: pages[page].dropFirst(slot + 1).first?.id,
+                               folder: tile.isFolder ? tile.id : nil, name: tile.title,
+                               child: child, nextChild: child.flatMap { tile.children.dropFirst($0 + 1).first })
+        guard extract(id) != nil else { return nil }
+        tidy()
+        return place
+    }
+
+    package mutating func reveal(_ place: HiddenTile) {
+        guard position(place.id) == nil else { return }
+        var item = Tile(place.id)
+        if let folder = place.folder, let name = place.name {
+            if let (p, i) = position(folder), pages[p][i].isFolder {
+                let members = pages[p][i].children
+                let next = place.nextChild.flatMap { members.firstIndex(of: $0) }
+                let index = min(members.count, max(0, next ?? place.child ?? members.count))
+                pages[p][i].children.insert(place.id, at: index)
+                return
+            }
+            if position(folder) == nil { item = Tile(folder: name, children: [place.id], id: folder) }
+        }
+        if let next = place.next, let (p, i) = position(next) {
+            pages[p].insert(item, at: i)
+        } else if place.onlyTile || place.page >= pages.count || pages.isEmpty {
+            pages.insert([item], at: max(0, min(pages.count, place.page)))
+        } else {
+            let p = max(0, place.page)
+            let slot = min(pages[p].count, max(0, place.slot))
+            pages[p].insert(item, at: slot)
+        }
+        tidy()
     }
 
     // 'slot' is a gap in the page before extraction, including the gap after the last tile.

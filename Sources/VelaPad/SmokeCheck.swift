@@ -42,6 +42,23 @@ import PadCore
         precondition(view.cells.count == board.pages.first?.count)
         try snapshot(view, to: export, name: "grid")
         try checkGridOptions(view)
+        if let app = apps.first {
+            let original = view.layoutState
+            view.setHidden([app.id])
+            view.apply(apps)
+            precondition(!view.index.contains { $0.id == app.id } && view.apps[app.id] != nil)
+            precondition(!view.layoutState.board.allIDs.contains(app.id))
+            let options = VisibilityOptions(pad: view)
+            options.filter(app.name)
+            precondition(options.hiddenIDs == [app.id])
+            options.showAll()
+            view.setHidden(options.hiddenIDs)
+            precondition(view.layoutState == original)
+            view.setHidden([app.id])
+            view.undoChange()
+            precondition(view.layoutState == original)
+            print("PASS · hidden apps stay installed, survive rescans, leave search and return through settings")
+        }
         let operation = Progress(totalUnitCount: 100)
         operation.fileURL = URL(fileURLWithPath: "/Applications/VelaPad-Check.app")
         operation.completedUnitCount = 37

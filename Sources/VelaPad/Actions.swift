@@ -157,6 +157,9 @@ extension LauncherView {
                     })
                 }
                 menu.addItem(ActionItem(tr("Show in Finder", "Показать в Finder")) { self.reveal(tile.id) })
+                menu.addItem(ActionItem(tr("Hide from VelaPad", "Скрыть из VelaPad")) {
+                    self.setHidden(self.layoutState.hiddenIDs.union([tile.id]))
+                })
                 if let folderID, let pos = layoutState.board.position(folderID) {
                     menu.addItem(ActionItem(tr("Move out of folder", "Вынести из папки")) {
                         self.closeFolder()

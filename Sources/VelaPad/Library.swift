@@ -146,6 +146,21 @@ struct SavedLayout: Codable, Equatable {
     var extras: [URL] = []
     var page = 0
     var labels: [String: String]?
+    var hidden: [HiddenTile]?
+    var hiddenIDs: Set<String> { Set(hidden?.map(\.id) ?? []) }
+
+    mutating func setHidden(_ desired: Set<String>, installed: Set<String>) {
+        var places = hidden ?? []
+        for place in places.reversed() where !desired.contains(place.id) && installed.contains(place.id) {
+            board.reveal(place)
+        }
+        places.removeAll { !desired.contains($0.id) }
+        for id in board.allIDs.reversed() where desired.contains(id) {
+            if let place = board.hide(id) { places.append(place) }
+        }
+        hidden = places.isEmpty ? nil : places
+        page = min(page, max(0, board.pages.count - 1))
+    }
 
     mutating func rename(_ app: Application, to value: String) {
         let line = value.components(separatedBy: .newlines).joined(separator: " ")
@@ -158,7 +173,7 @@ struct SavedLayout: Codable, Equatable {
     private(set) var newInstalls: [String]?
 
     mutating func markInstalls(_ current: [Application], running: Set<String>) {
-        let previous = Set(board.allIDs)
+        let previous = Set(board.allIDs).union(hiddenIDs)
         let store = Set(current.filter(\.store).map(\.id))
         var marked = Set(newInstalls ?? []).intersection(store)
         if !previous.isEmpty { marked.formUnion(store.subtracting(previous)) }

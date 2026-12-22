@@ -3,6 +3,22 @@ import PadCore
 
 extension LauncherView {
     func addLayoutCommands(to menu: NSMenu) {
+        let hidden = layoutState.hiddenIDs
+        if !hidden.isEmpty {
+            let title = tr("Hidden apps", "Скрытые приложения")
+            let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+            let submenu = NSMenu(title: title)
+            let known = hidden.compactMap { apps[$0] }.sorted { label(for: $0) < label(for: $1) }
+            for app in known {
+                submenu.addItem(ActionItem(label(for: app)) { [weak self] in
+                    self?.setHidden(hidden.subtracting([app.id]))
+                })
+            }
+            if !known.isEmpty { submenu.addItem(.separator()) }
+            submenu.addItem(ActionItem(tr("Show all", "Показать все")) { [weak self] in self?.setHidden([]) })
+            item.submenu = submenu
+            menu.addItem(item)
+        }
         menu.addItem(ActionItem(tr("Import Launchpad layout…", "Импортировать раскладку Launchpad…")) {
             [weak self] in self?.importLayout(backup: nil)
         })

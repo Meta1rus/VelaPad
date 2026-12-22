@@ -137,7 +137,8 @@ final class LauncherView: Plane, NSSearchFieldDelegate {
         rebuildIndex()
         let running = Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
         layoutState.markInstalls(list, running: running)
-        Catalog.update(&layoutState.board, using: list)
+        let hidden = layoutState.hiddenIDs
+        Catalog.update(&layoutState.board, using: list.filter { !hidden.contains($0.id) })
         if let folderID, layoutState.board.tile(folderID)?.isFolder != true { self.folderID = nil }
         layoutState.page = max(0, min(layoutState.page, layoutState.board.pages.count - 1))
         let pages = layoutState.board.pages
@@ -209,7 +210,8 @@ final class LauncherView: Plane, NSSearchFieldDelegate {
     func label(for app: Application) -> String { layoutState.labels?[app.id] ?? app.name }
 
     private func rebuildIndex() {
-        let ordered = apps.values.sorted {
+        let hidden = layoutState.hiddenIDs
+        let ordered = apps.values.filter { !hidden.contains($0.id) }.sorted {
             let order = label(for: $0).localizedStandardCompare(label(for: $1))
             return order == .orderedSame ? $0.id < $1.id : order == .orderedAscending
         }
@@ -252,12 +254,25 @@ final class LauncherView: Plane, NSSearchFieldDelegate {
         persist()
     }
 
+    func setHidden(_ desired: Set<String>) {
+        guard desired != layoutState.hiddenIDs, drag.source == nil else { return }
+        let before = layoutState
+        layoutState.setHidden(desired, installed: Set(apps.keys))
+        guard layoutState != before else { return }
+        remember(before)
+        rebuildIndex()
+        invalidateTiles()
+        prepare()
+        persist()
+    }
+
     func undoChange() {
         guard let restored = undoLayouts.popLast() else { return }
         layoutState.board = restored.board
         layoutState.page = restored.page
-        if layoutState.labels != restored.labels {
+        if layoutState.labels != restored.labels || layoutState.hidden != restored.hidden {
             layoutState.labels = restored.labels
+            layoutState.hidden = restored.hidden
             invalidateTiles()
             rebuildIndex()
         }
@@ -269,8 +284,9 @@ final class LauncherView: Plane, NSSearchFieldDelegate {
     }
 
     func replaceGrid(_ board: Board, page: Int, backup: Bool) throws {
+        let expected = Set(apps.keys).subtracting(layoutState.hiddenIDs)
         guard let storeURL, drag.source == nil, !apps.isEmpty,
-              board.allIDs.count == apps.count, Set(board.allIDs) == Set(apps.keys) else {
+              board.allIDs.count == expected.count, Set(board.allIDs) == expected else {
             throw CocoaError(.fileWriteUnknown)
         }
         var replacement = layoutState
@@ -533,7 +549,10 @@ final class LauncherView: Plane, NSSearchFieldDelegate {
         updateSelection()
         message.isHidden = !items.isEmpty || drag.source != nil
         if !message.isHidden {
-            message.stringValue = searching ? tr("No results", "Ничего не найдено") : tr("Looking for apps…", "Поиск приложений…")
+            if searching { message.stringValue = tr("No results", "Ничего не найдено") }
+            else if !apps.isEmpty && index.isEmpty {
+                message.stringValue = tr("All apps are hidden. Open Settings (⌘,).", "Все приложения скрыты. Откройте настройки (⌘,).")
+            } else { message.stringValue = tr("Looking for apps…", "Поиск приложений…") }
         }
         for dot in dots.subviews.dropFirst(pageCount) where !dot.isHidden { dot.isHidden = true }
         let step = min(22.0, grid.width / CGFloat(pageCount))

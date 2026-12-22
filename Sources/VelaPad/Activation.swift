@@ -237,6 +237,7 @@ import ServiceManagement
         let dialog = NSAlert()
         dialog.messageText = tr("VelaPad Settings", "Настройки VelaPad")
         let appearance = AppearanceOptions(grid: owner.pad.layoutState.board.grid)
+        let visibility = VisibilityOptions(pad: owner.pad)
         let box = NSView(frame: NSRect(x: 0, y: 0, width: 364, height: 320))
         let downloads = NSButton(checkboxWithTitle: tr("Add apps from Downloads automatically",
             "Добавлять .app из «Загрузок» автоматически"), target: nil, action: nil)
@@ -339,10 +340,12 @@ import ServiceManagement
         }
         tab(tr("General", "Основные"), options)
         tab(tr("Appearance", "Оформление"), appearance)
+        tab(tr("Hidden apps", "Скрытые"), visibility)
         dialog.accessoryView = tabs
         dialog.addButton(withTitle: tr("Save", "Сохранить"))
         dialog.addButton(withTitle: tr("Cancel", "Отменить"))
         guard owner.pad.runDialog(dialog) == .alertFirstButtonReturn else { return }
+        owner.pad.setHidden(visibility.hiddenIDs)
         owner.pad.setGrid(appearance.grid)
         if wasWatching != (downloads.state == .on) {
             UserDefaults.standard.set(downloads.state == .on, forKey: "watchDownloads")
