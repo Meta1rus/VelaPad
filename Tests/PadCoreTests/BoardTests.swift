@@ -80,3 +80,46 @@ private let ids = (0..<77).map(String.init)
     let spread = pinch.update(square(0.28), opening: false)
     #expect(spread)
 }
+
+@Test func preserveAllAppsUnderRepeatedMoves() throws {
+    var board = Board()
+    board.reconcile(ids)
+    for n in 0..<650 {
+        let source = ids[(n * 17 + 3) % ids.count]
+        let target = ids[(n * 43 + 20) % ids.count]
+        switch n % 6 {
+        case 0, 3:
+            _ = board.group(source, onto: target, title: "Test")
+        case 1:
+            let item = try #require(board.tile(source))
+            board.move(item.id, page: (n * 7) % (1 + board.pages.count), slot: n % 36)
+        case 2:
+            board.move(source, page: n % board.pages.count, slot: (n * 5) % 36)
+        case 4:
+            if let folder = board.tiles.last(where: { $0.isFolder }) {
+                board.dissolve(folder.id)
+            }
+        default:
+            let before = board
+            board.reconcile(ids)
+            #expect(board == before)
+        }
+        #expect(board.allIDs.count == ids.count)
+        #expect(Set(board.allIDs) == Set(ids))
+        #expect(board.pages.allSatisfy { (1...35).contains($0.count) })
+        #expect(board.tiles.allSatisfy { !$0.isFolder || !$0.children.isEmpty })
+    }
+}
+
+@Test func recoverMalformedLayoutAndRejectInvalidMoves() throws {
+    let bad = #"{"pages":[[{"id":"a","children":[]},{"id":"a","children":[]},{"id":"lost","children":[]}],[]]}"#
+    var board = try JSONDecoder().decode(Board.self, from: Data(bad.utf8))
+    board.reconcile(["a", "b", "b"])
+    #expect(board.pages.map(\.count) == [2])
+    let valid = board
+    board.move("a", page: -1, slot: 2)
+    board.move("b", page: 5, slot: 3)
+    _ = board.group("b", onto: "b", title: "Duplicate")
+    _ = board.group("a", onto: "missing", title: "Missing")
+    #expect(board == valid)
+}
