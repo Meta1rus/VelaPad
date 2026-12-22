@@ -31,13 +31,7 @@ struct Application: Equatable {
         return nil
     }
 
-    // Only direct, non-linked App Store installs are eligible for the close button.
-    var canTrash: Bool {
-        let parent = url.deletingLastPathComponent().standardizedFileURL
-        return store && Catalog.installRoots.contains(where: { $0.path == parent.path })
-            && url.resolvingSymlinksInPath().path == url.standardizedFileURL.path
-            && FileManager.default.isDeletableFile(atPath: url.path)
-    }
+    var canTrash = false
 }
 
 enum Catalog {
@@ -46,6 +40,7 @@ enum Catalog {
                                 .appendingPathComponent("Applications", isDirectory: true)]
     static let roots = installRoots + ["/System/Applications", "/System/Library/CoreServices/Applications"]
         .map { URL(fileURLWithPath: $0, isDirectory: true) }
+    static var removalRoots: [URL] { installRoots }
 
     static func read(_ url: URL) -> Application? {
         guard url.isFileURL, url.pathExtension.lowercased() == "app",
@@ -67,7 +62,8 @@ enum Catalog {
         let receipt = url.appendingPathComponent("Contents/_MASReceipt/receipt")
         return Application(id: id, url: url, name: name.isEmpty ? base : name, aliases: aliases,
                            category: info["LSApplicationCategoryType"] as? String ?? "",
-                           store: FileManager.default.fileExists(atPath: receipt.path))
+                           store: FileManager.default.fileExists(atPath: receipt.path),
+                           canTrash: TrashRequest.permitted(url, in: removalRoots))
     }
 
     static func scan(extras: [URL] = []) -> [Application] {

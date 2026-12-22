@@ -102,7 +102,12 @@ extension LauncherView {
 
     func confirmTrash(_ id: String) {
         guard let app = apps[id], app.canTrash, transfers[id] == nil else { return }
-        if !NSRunningApplication.runningApplications(withBundleIdentifier: id).isEmpty {
+        guard let request = TrashRequest(app) else {
+            alert(TrashRequest.Failure.changed.localizedDescription)
+            refresh()
+            return
+        }
+        if request.running {
             alert(tr("Quit \(app.name) before moving it to the Trash.",
                      "Завершите работу «\(app.name)» перед переносом в Корзину."))
             return
@@ -111,16 +116,16 @@ extension LauncherView {
         defer { inDialog = false }
         let dialog = NSAlert()
         dialog.messageText = tr("Move \(app.name) to the Trash?", "Переместить «\(app.name)» в Корзину?")
-        dialog.informativeText = tr("The app will be removed from this Mac.", "Приложение будет удалено с этого Mac.")
+        dialog.informativeText = tr("Only this app bundle will move to the Trash. You can put it back in Finder.",
+                                    "В Корзину переместится только этот пакет приложения. Его можно вернуть через Finder.")
             + "\n\n" + app.url.path
         dialog.icon = cache.image(app)
-        dialog.addButton(withTitle: tr("Cancel", "Отменить"))
+        dialog.addButton(withTitle: tr("Cancel", "Отменить")).keyEquivalent = "\r"
         let confirm = dialog.addButton(withTitle: tr("Move to Trash", "В Корзину"))
         confirm.hasDestructiveAction = true
-        guard runDialog(dialog) == .alertSecondButtonReturn, let current = Catalog.read(app.url),
-              current.id == id, current.canTrash else { return }
+        guard runDialog(dialog) == .alertSecondButtonReturn, transfers[id] == nil else { return }
         do {
-            try FileManager.default.trashItem(at: current.url, resultingItemURL: nil)
+            try request.recycle()
             refresh()
         } catch { alert(error.localizedDescription) }
     }

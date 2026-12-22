@@ -1,0 +1,49 @@
+import AppKit
+
+extension SmokeCheck {
+    /// An inert, uniquely named package for local filesystem checks. Never launched.
+    static func makeFixture(at url: URL, id: String) throws {
+        let files = FileManager.default
+        let contents = url.appending(path: "Contents")
+        let bin = contents.appending(path: "MacOS")
+        try files.createDirectory(at: bin, withIntermediateDirectories: true)
+        let info = ["CFBundleIdentifier": id, "CFBundleName": "VelaPad Check",
+                    "CFBundleExecutable": "Placeholder", "CFBundlePackageType": "APPL"]
+        let data = try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
+        try data.write(to: contents.appending(path: "Info.plist"))
+        let inert = bin.appending(path: "Placeholder")
+        try Data(id.utf8).write(to: inert)
+        try files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: inert.path)
+    }
+
+    static func recycleFixture() throws {
+        let files = FileManager.default
+        let unique = UUID().uuidString
+        let root = files.temporaryDirectory.resolvingSymlinksInPath().appending(path: "VelaPad-\(unique)")
+        try files.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? files.removeItem(at: root) }
+        let url = root.appending(path: "VelaPad-Test-\(unique).app", directoryHint: .isDirectory)
+        let id = "io.github.Meta1rus.VelaPad.fixture." + unique
+        try makeFixture(at: url, id: id)
+        let app = Catalog.read(url)!
+        precondition(!app.canTrash && !app.store)
+        let link = root.appending(path: "Link.app")
+        try files.createSymbolicLink(at: link, withDestinationURL: url)
+        precondition(!TrashRequest.permitted(link, in: [root]))
+        let stale = TrashRequest(app, roots: [root])!
+        try files.moveItem(at: url, to: root.appending(path: "Previous.app"))
+        try makeFixture(at: url, id: id)
+        do {
+            try stale.recycle()
+            preconditionFailure("Accepted a replaced bundle")
+        } catch TrashRequest.Failure.changed { }
+        guard let request = TrashRequest(app, roots: [root]), let trashed = try request.recycle(),
+              !files.fileExists(atPath: url.path), trashed.lastPathComponent.contains(unique) else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+        try files.moveItem(at: trashed, to: url)
+        let restored = try Data(contentsOf: url.appending(path: "Contents/MacOS/Placeholder"))
+        precondition(restored == Data(id.utf8))
+        print("PASS · rejected a link and replacement · recycled and restored only the temporary test app")
+    }
+}

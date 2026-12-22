@@ -3,6 +3,10 @@ import AppKit
 @main
 struct VelaPad {
     @MainActor static func main() throws {
+        if CommandLine.arguments.contains("--check-trash") {
+            try SmokeCheck.recycleFixture()
+            return
+        }
         if CommandLine.arguments.contains("--check-legacy") {
             do {
                 let apps = Catalog.scan()
