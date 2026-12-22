@@ -7,7 +7,8 @@ let package = Package(
     products: [.executable(name: "VelaPad", targets: ["VelaPad"])],
     targets: [
         .target(name: "PadCore"),
-        .executableTarget(name: "VelaPad", dependencies: ["PadCore"]),
+        .target(name: "TrackpadBridge", linkerSettings: [.linkedFramework("CoreFoundation")]),
+        .executableTarget(name: "VelaPad", dependencies: ["PadCore", "TrackpadBridge"]),
         .testTarget(name: "PadCoreTests", dependencies: ["PadCore"])
     ],
     swiftLanguageModes: [.v5]

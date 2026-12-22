@@ -3,6 +3,11 @@ import AppKit
 @main
 struct VelaPad {
     @MainActor static func main() throws {
+        if let i = CommandLine.arguments.firstIndex(of: "--check-trackpad") {
+            let duration = CommandLine.arguments.dropFirst(i + 1).first.flatMap(Int.init) ?? 10
+            if !Trackpad.diagnose(seconds: duration) { exit(1) }
+            return
+        }
         let application = NSApplication.shared
         if let position = CommandLine.arguments.firstIndex(of: "--check") {
             application.setActivationPolicy(.prohibited)
