@@ -158,10 +158,19 @@ final class TileView: NSView {
         shadow.shadowColor = .black.withAlphaComponent(0.75)
         shadow.shadowBlurRadius = 3
         shadow.shadowOffset = NSSize(width: 0, height: -1)
-        let text = NSRect(x: 1, y: rect.maxY + 1, width: bounds.width - 2, height: 21)
+        var text = NSRect(x: 1, y: rect.maxY + 1, width: bounds.width - 2, height: 21)
         let size = max(11, min(14, rect.width * 0.145))
+        let font = NSFont.systemFont(ofSize: size, weight: .medium)
+        if let fresh = owner?.layoutState.newInstalls, progress == nil,
+           tile.appIDs.contains(where: fresh.contains) {
+            text = text.insetBy(dx: 10, dy: 0)
+            let width = min(text.width, (label as NSString).size(withAttributes: [.font: font]).width)
+            let dot = NSRect(x: text.midX - width / 2 - 10, y: text.minY + size * 0.37, width: 6, height: 6)
+            NSColor.systemCyan.setFill()
+            NSBezierPath(ovalIn: dot).fill()
+        }
         (label as NSString).draw(in: text, withAttributes: [.foregroundColor: NSColor.white,
-            .font: NSFont.systemFont(ofSize: size, weight: .medium), .paragraphStyle: style, .shadow: shadow])
+            .font: font, .paragraphStyle: style, .shadow: shadow])
         if let badge = Badge.display(tile.appIDs.compactMap({ owner?.badges[$0] })) {
             let font = NSFont.systemFont(ofSize: 13, weight: .semibold)
             let width = max(22, (badge as NSString).size(withAttributes: [.font: font]).width + 12)

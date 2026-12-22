@@ -10,9 +10,20 @@ import PadCore
     private var operations: [UUID: Progress] = [:]
     private var tick: Timer?
     private var refresh: DispatchWorkItem?
+    private var launchObserver: NSObjectProtocol?
 
     func start(_ app: App) {
         self.app = app
+        launchObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didLaunchApplicationNotification, object: nil, queue: .main
+        ) { [weak app] note in
+            MainActor.assumeIsolated {
+                guard app?.pad.layoutState.newInstalls != nil,
+                      let running = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+                      let id = running.bundleIdentifier else { return }
+                app?.pad.markOpened(id)
+            }
+        }
         for directory in Catalog.installRoots {
             let fd = open(directory.path, O_EVTONLY)
             if fd >= 0 {
@@ -72,6 +83,10 @@ import PadCore
     }
 
     func stop() {
+        if let launchObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(launchObserver)
+            self.launchObserver = nil
+        }
         tick?.invalidate()
         refresh?.cancel()
         sources.forEach { $0.cancel() }

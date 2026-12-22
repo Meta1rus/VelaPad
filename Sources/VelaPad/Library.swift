@@ -124,6 +124,25 @@ struct SavedLayout: Codable, Equatable {
     var board = Board()
     var extras: [URL] = []
     var page = 0
+    // Omit empty marks so existing layout files stay byte-for-byte unchanged.
+    private(set) var newInstalls: [String]?
+
+    mutating func markInstalls(_ current: [Application], running: Set<String>) {
+        let previous = Set(board.allIDs)
+        let store = Set(current.filter(\.store).map(\.id))
+        var marked = Set(newInstalls ?? []).intersection(store)
+        if !previous.isEmpty { marked.formUnion(store.subtracting(previous)) }
+        marked.subtract(running)
+        newInstalls = marked.isEmpty ? nil : marked.sorted()
+    }
+
+    @discardableResult
+    mutating func markOpened(_ id: String) -> Bool {
+        guard let i = newInstalls?.firstIndex(of: id) else { return false }
+        newInstalls?.remove(at: i)
+        if newInstalls?.isEmpty == true { newInstalls = nil }
+        return true
+    }
 
     static var location: URL {
         URL.applicationSupportDirectory.appending(path: "VelaPad/Layout.json")

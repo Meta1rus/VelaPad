@@ -30,6 +30,8 @@ extension LauncherView {
                     self?.alert(error.localizedDescription)
                     self?.refresh()
                 }
+            } else {
+                DispatchQueue.main.async { self?.markOpened(item.id) }
             }
         }
     }

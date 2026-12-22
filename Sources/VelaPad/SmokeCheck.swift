@@ -16,6 +16,21 @@ import PadCore
         window.contentView?.layoutSubtreeIfNeeded()
         let initial = view.layoutState
         let board = initial.board
+        var marks = SavedLayout()
+        let fresh = Application(id: "test.fresh", url: URL(fileURLWithPath: "/Applications/Test.app"),
+                                name: "Test", aliases: [], category: "", store: true)
+        marks.markInstalls([fresh], running: [])
+        precondition(marks.newInstalls == nil)
+        marks.board.reconcile(["existing"])
+        marks.markInstalls([fresh], running: [])
+        precondition(marks.newInstalls == [fresh.id])
+        marks.board.reconcile(["existing", fresh.id])
+        let encoded = try JSONEncoder().encode(marks)
+        marks = try JSONDecoder().decode(SavedLayout.self, from: encoded)
+        precondition(marks.markOpened(fresh.id) && !marks.markOpened(fresh.id))
+        marks.markInstalls([fresh], running: [])
+        precondition(marks.newInstalls == nil)
+        print("PASS · new App Store markers · persistence · first open")
         if let calendar = view.apps["com.apple.iCal"] {
             print("Calendar → " + calendar.name)
         }

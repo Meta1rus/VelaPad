@@ -127,10 +127,18 @@ final class LauncherView: Plane, NSSearchFieldDelegate {
         apps = Dictionary(uniqueKeysWithValues: list.map { ($0.id, $0) })
         if previous != Set(apps.keys) { undoLayouts.removeAll() }
         index = list.map(\.indexEntry)
+        let running = Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
+        layoutState.markInstalls(list, running: running)
         Catalog.update(&layoutState.board, using: list)
         if let folderID, layoutState.board.tile(folderID)?.isFolder != true { self.folderID = nil }
         layoutState.page = max(0, min(layoutState.page, layoutState.board.pages.count - 1))
         rebuild()
+        persist()
+    }
+
+    func markOpened(_ id: String) {
+        guard layoutState.markOpened(id) else { return }
+        for cell in cells where cell.tile.appIDs.contains(id) { cell.needsDisplay = true }
         persist()
     }
 
