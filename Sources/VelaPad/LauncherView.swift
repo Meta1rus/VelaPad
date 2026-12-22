@@ -53,6 +53,9 @@ final class LauncherView: Plane, NSSearchFieldDelegate {
     private let dots = Plane()
     private let message = NSTextField(labelWithString: "")
     var grid = NSRect.zero
+    // The grid determines slot positions. Only the screen (or an open folder)
+    // should cut off a moving page, never the outer columns of the grid.
+    var gridInsetX: CGFloat { grid.minX - viewport.frame.minX }
     var columns = Board.columns
     var rows = Board.rows
     var tileSize = NSSize.zero
@@ -407,7 +410,8 @@ final class LauncherView: Plane, NSSearchFieldDelegate {
                       y: available.midY - height / 2 + (folder ? 15 : 8),
                       width: width, height: height).integral
         tileSize = NSSize(width: grid.width / CGFloat(columns), height: grid.height / CGFloat(rows))
-        viewport.frame = grid
+        viewport.frame = folder ? grid.insetBy(dx: -10, dy: 0) :
+            NSRect(x: bounds.minX, y: grid.minY, width: bounds.width, height: grid.height)
         deck.frame = viewport.bounds
         panel.frame = NSRect(x: grid.minX - 25, y: grid.minY - 67, width: grid.width + 50, height: grid.height + 118)
         titleField.frame = NSRect(x: grid.midX - grid.width * 0.39, y: grid.minY - 50,
@@ -416,11 +420,15 @@ final class LauncherView: Plane, NSSearchFieldDelegate {
     }
 
     func frameForSlot(_ i: Int) -> NSRect {
-        let box = NSRect(x: CGFloat(i % columns) * tileSize.width, y: CGFloat(i / columns) * tileSize.height,
+        let box = NSRect(x: gridInsetX + CGFloat(i % columns) * tileSize.width,
+                         y: CGFloat(i / columns) * tileSize.height,
                          width: tileSize.width, height: tileSize.height)
-        let width = min(box.width - 6, 230)
-        let height = min(box.height - 4, 161, width * 0.89 + 27)
-        return NSRect(x: box.midX - width / 2, y: box.midY - height / 2, width: width, height: height).integral
+        // Round the origin independently. Integralizing the enclosing rect made
+        // some columns one point wider and forced redraws on search or reorder.
+        let width = floor(min(box.width - 6, 230))
+        let height = floor(min(box.height - 4, 161, width * 0.89 + 27))
+        return NSRect(x: (box.midX - width / 2).rounded(), y: (box.midY - height / 2).rounded(),
+                      width: width, height: height)
     }
 
     func invalidateTiles() {

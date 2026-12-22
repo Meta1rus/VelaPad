@@ -183,7 +183,8 @@ extension LauncherView: NSDraggingSource {
         for cell in cells { cell.dropTarget = false }
         if drag.outsideFolder { return }
         let row = max(0, min(rows - 1, Int(local.y / tileSize.height)))
-        let col = max(0, min(columns - 1, Int(local.x / tileSize.width)))
+        let gridX = local.x - gridInsetX
+        let col = max(0, min(columns - 1, Int(gridX / tileSize.width)))
         let i = row * columns + col
         if folderID == nil, apps[id] != nil, i < cells.count, cells[i].tile.id != id,
            !cells[i].tile.children.contains(id), pending[cells[i].tile.id] == nil {
@@ -195,7 +196,7 @@ extension LauncherView: NSDraggingSource {
                 return
             }
         }
-        let after = local.x > (CGFloat(col) + 0.5) * tileSize.width
+        let after = gridX > (CGFloat(col) + 0.5) * tileSize.width
         let slot = min(cells.count, i + (after ? 1 : 0))
         drag.slot = slot
         let trailing = slot > 0 && (slot == cells.count || (slot % columns == 0 && after))

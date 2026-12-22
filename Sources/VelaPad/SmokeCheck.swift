@@ -55,6 +55,7 @@ import PadCore
         view.showTransfers([])
         precondition(view.pending.isEmpty && view.layoutState == initial)
         if view.pageCount > 1 {
+            try checkPageEdges(view, export: export)
             let first = view.cells[0]
             view.prepare()
             precondition(view.cells[0] === first)
@@ -206,6 +207,60 @@ import PadCore
             print("PASS · temporary layout import · backup · undo")
         }
         print("PASS · \(apps.count) apps · \(board.pages.count) pages · swipe and cancel · keys · transfers · search · group · rename · extract · persistence")
+    }
+
+    private static func checkPageEdges(_ view: LauncherView, export: String?) throws {
+        let original = view.frame
+        let safe = view.safe
+        let saved = view.layoutState
+        for (w, h, dock) in [(2056,1329,0), (1440,900,64), (1280,720,0), (1024,768,0)] {
+            view.safe = NSEdgeInsets(top: 39, left: CGFloat(dock), bottom: 60, right: 0)
+            view.setFrameSize(NSSize(width: w, height: h))
+            view.layoutSubtreeIfNeeded()
+            view.activePage = view.pageCount > 2 ? 1 : 0
+            view.rebuild()
+            view.pinnedEdit = true
+            precondition(view.viewport.frame.width == view.bounds.width && view.viewport.frame.minX == 0)
+            for (i, cell) in view.cells.enumerated() {
+                let expected = view.grid.minX + (CGFloat(i % view.columns) + 0.5) * view.tileSize.width
+                let tile = view.convert(cell.bounds, from: cell)
+                precondition(view.viewport.frame.contains(tile) && abs(tile.midX - expected) < 1)
+                precondition(tile.size == view.frameForSlot(0).size)
+            }
+            if dock > 0, let source = view.cells.first, view.cells.count >= view.columns,
+               let window = view.window {
+                let last = view.cells[view.columns - 1]
+                let box = last.convert(last.iconFrame, to: nil)
+                let point = NSPoint(x: box.minX, y: box.midY)
+                let drag = NSEvent.mouseEvent(with: .leftMouseDragged, location: point, modifierFlags: [],
+                    timestamp: 0, windowNumber: window.windowNumber, context: nil,
+                    eventNumber: 1, clickCount: 1, pressure: 1)!
+                view.beginDrag(source, event: drag)
+                precondition(view.drag.slot == view.columns - 1 && view.drag.target == nil)
+                view.finishLocalDrag(nil)
+            }
+            for delta: CGFloat in [-51, 51] {
+                view.followSwipe(delta: delta, time: 0)
+                guard let slide = view.slide else { preconditionFailure("Missing slide") }
+                for cell in view.cells + slide.preview {
+                    let icon = view.convert(cell.iconFrame, from: cell)
+                    if view.bounds.contains(icon) { precondition(view.viewport.frame.contains(icon)) }
+                }
+                view.finishSwipe(at: 0.1, cancelled: true)
+                precondition(view.deck.frame == view.viewport.bounds && view.slide == nil)
+            }
+            if w == 2056 {
+                try snapshot(view, to: export, name: "editing")
+            }
+            view.pinnedEdit = false
+        }
+        view.safe = safe
+        view.frame = original
+        view.layoutSubtreeIfNeeded()
+        view.activePage = saved.page
+        view.rebuild()
+        precondition(view.layoutState == saved)
+        print("PASS · full-width swipe · all seven columns · side Dock · four display sizes")
     }
 
     private static func snapshot(_ view: NSView, to directory: String?, name: String) throws {
