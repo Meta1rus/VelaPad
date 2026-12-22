@@ -140,6 +140,16 @@ package struct Board: Codable, Equatable {
         pages[p][i].children = members
     }
 
+    // Drop into a folder that opened under the pointer. Extract only after
+    // validating the destination, since the source page may disappear.
+    package mutating func place(_ id: String, inFolder folder: String, slot: Int) {
+        guard let dest = tile(folder), dest.id == folder, dest.isFolder else { return }
+        if !dest.children.contains(id) {
+            guard group(id, onto: folder, title: "") == folder else { return }
+        }
+        reorder(id, inFolder: folder, slot: slot)
+    }
+
     package mutating func rename(_ folder: String, to title: String) {
         let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty, let (p, i) = position(folder), pages[p][i].id == folder,

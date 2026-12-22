@@ -63,6 +63,33 @@ import PadCore
             precondition(view.cells.first?.tile.id == folder.children.first)
             try snapshot(view, to: export, name: "folder")
             view.closeFolder()
+            if let target = view.cells.first(where: { $0.tile.id == folder.id }),
+               let source = view.cells.first(where: { !$0.tile.isFolder }) {
+                let id = source.tile.id
+                func pointer(_ type: NSEvent.EventType, _ cell: TileView, leading: Bool = false) -> NSEvent {
+                    let frame = cell.convert(cell.iconFrame, to: nil)
+                    let point = NSPoint(x: leading ? frame.minX : frame.midX, y: frame.midY)
+                    return NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
+                        timestamp: 0, windowNumber: window.windowNumber, context: nil,
+                        eventNumber: 1, clickCount: 1, pressure: 1)!
+                }
+                let hover = pointer(.leftMouseDragged, target)
+                for cancel in [true, false] {
+                    view.beginDrag(view.cells.first(where: { $0.tile.id == id })!, event: hover)
+                    precondition(view.drag.hoverTimer != nil)
+                    view.drag.hoverTimer?.fire()
+                    precondition(view.folderID == folder.id && view.layoutState == initial)
+                    if cancel {
+                        view.finishLocalDrag(nil)
+                    } else {
+                        view.finishLocalDrag(pointer(.leftMouseUp, view.cells[0], leading: true))
+                        precondition(view.layoutState.board.tile(folder.id)?.children.first == id)
+                        view.undoChange()
+                    }
+                    precondition(view.folderID == nil && view.layoutState == initial)
+                }
+                print("PASS · hover to open folder · cancel · drop into first slot · undo")
+            }
         }
         if let sample = apps.first {
             view.search.stringValue = sample.name

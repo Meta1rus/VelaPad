@@ -135,7 +135,7 @@ final class LauncherView: Plane, NSSearchFieldDelegate {
     }
 
     func persist() {
-        guard let storeURL, saved != layoutState else { return }
+        guard drag.source == nil, let storeURL, saved != layoutState else { return }
         do {
             try layoutState.write(at: storeURL)
             saved = layoutState
@@ -243,6 +243,8 @@ final class LauncherView: Plane, NSSearchFieldDelegate {
             return board.pages.indices.contains(activePage) ? board.pages[activePage] : []
         }
         pageCount = max(1, (flat.count + capacity - 1) / capacity)
+        if folderID != nil, let source = drag.source, flat.count.isMultiple(of: capacity),
+           !flat.contains(where: { $0.id == source }) { pageCount += 1 }
         activePage = min(max(0, activePage), pageCount - 1)
         return Array(flat.dropFirst(activePage * capacity).prefix(capacity))
     }

@@ -52,6 +52,29 @@ private let ids = (0..<77).map(String.init)
     #expect(try JSONDecoder().decode(Board.self, from: data) == board)
 }
 
+@Test func placeIntoOpenFolderAcrossPages() throws {
+    var board = Board()
+    board.reconcile(ids)
+    let a = board.group("0", onto: "1", title: "Work")
+    let b = board.group("75", onto: "76", title: "Study")
+    let first = try #require(a)
+    let second = try #require(b)
+    for i in 2..<15 { board.group(String(i), onto: first, title: "") }
+    board.place("75", inFolder: first, slot: 15)
+    #expect(board.tile(first)?.children.last == "75")
+    board.place("76", inFolder: first, slot: 1)
+    #expect(board.tile(second) == nil)
+    #expect(board.tile(first)?.children[1] == "76")
+    board.place("75", inFolder: first, slot: 0)
+    #expect(board.tile(first)?.children.first == "75")
+    let valid = board
+    board.place(first, inFolder: first, slot: 2)
+    board.place("16", inFolder: "17", slot: 0)
+    board.place("16", inFolder: "75", slot: 0)
+    #expect(board == valid)
+    #expect(board.allIDs.sorted() == ids.sorted())
+}
+
 @Test func searchAndAliases() {
     let index = [IndexEntry(id: "1", name: "Snap"),
                  IndexEntry(id: "2", name: "Apple TV"),

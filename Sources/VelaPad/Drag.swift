@@ -5,11 +5,15 @@ struct DragState {
     var source: String?
     var edge = 0
     var edgeTimer: Timer?
+    var hoverTimer: Timer?
+    var hoverFolder: String?
     var slot = 0
     var target: String?
     var outsideFolder = false
     var marker: NSView?
     var initialPage = 0
+    var initialFolder: String?
+    var initialFolderPage = 0
     var accepted = false
     var proxy: NSImageView?
     var pickup = NSPoint.zero
@@ -32,7 +36,8 @@ extension LauncherView: NSDraggingSource {
         proxy.imageScaling = .scaleProportionallyUpOrDown
         proxy.alphaValue = 0.92
         addSubview(proxy)
-        drag = DragState(source: cell.tile.id, initialPage: layoutState.page, proxy: proxy)
+        drag = DragState(source: cell.tile.id, initialPage: layoutState.page,
+                         initialFolder: folderID, initialFolderPage: folderPage, proxy: proxy)
         drag.pickup = NSPoint(x: frame.width / 2, y: frame.height / 2)
         cell.alphaValue = 0.22
         if !searching && folderID == nil { rebuild() }
@@ -70,7 +75,7 @@ extension LauncherView: NSDraggingSource {
             commitDrop(id)
         } else {
             endTracking()
-            layoutState.page = drag.initialPage
+            restoreDragOrigin()
         }
         drag = DragState()
         rebuild()
@@ -89,19 +94,45 @@ extension LauncherView: NSDraggingSource {
     func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint,
                          operation: NSDragOperation) {
         endTracking()
-        if !drag.accepted { layoutState.page = drag.initialPage }
+        if !drag.accepted { restoreDragOrigin() }
         drag = DragState()
         rebuild()
         persist()
     }
 
+    private func restoreDragOrigin() {
+        layoutState.page = drag.initialPage
+        folderID = drag.initialFolder
+        folderPage = drag.initialFolderPage
+        if let folderID { titleField.stringValue = layoutState.board.tile(folderID)?.title ?? "" }
+    }
+
     private func endTracking() {
+        scheduleFolder(nil)
         drag.edgeTimer?.invalidate()
         drag.edgeTimer = nil
         drag.edge = 0
         drag.marker?.removeFromSuperview()
         drag.marker = nil
         for cell in cells { cell.dropTarget = false }
+    }
+
+    private func scheduleFolder(_ target: String?) {
+        let folder = target.flatMap { layoutState.board.tile($0)?.isFolder == true ? $0 : nil }
+        guard drag.hoverFolder != folder else { return }
+        drag.hoverTimer?.invalidate()
+        drag.hoverTimer = nil
+        drag.hoverFolder = folder
+        guard let folder else { return }
+        let timer = Timer(timeInterval: 0.6, repeats: false) { [weak self] _ in
+            guard let self, self.folderID == nil, self.drag.source != nil,
+                  self.drag.target == folder, self.drag.hoverFolder == folder else { return }
+            self.endTracking()
+            self.drag.target = nil
+            self.openFolder(folder)
+        }
+        drag.hoverTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
     }
 
     private func scheduleEdge(_ direction: Int) {
@@ -137,6 +168,7 @@ extension LauncherView: NSDraggingSource {
     }
 
     private func updateDrop(at point: NSPoint, id: String) {
+        defer { scheduleFolder(drag.target) }
         let local = deck.convert(point, from: self)
         drag.outsideFolder = folderID != nil && !panel.frame.contains(point)
         if drag.outsideFolder {
@@ -198,10 +230,14 @@ extension LauncherView: NSDraggingSource {
         let slot = drag.slot
         if let folderID, drag.outsideFolder, let loc = layoutState.board.position(folderID) {
             closeFolder()
-            change { $0.move(id, page: loc.page, slot: loc.index + 1) }
+            if layoutState.board.tile(folderID)?.children.contains(id) == true {
+                change { $0.move(id, page: loc.page, slot: loc.index + 1) }
+            } else {
+                restoreDragOrigin()
+            }
         } else if let folderID {
             let position = page * columns * rows + slot
-            change { $0.reorder(id, inFolder: folderID, slot: position) }
+            change { $0.place(id, inFolder: folderID, slot: position) }
         } else if let target = drag.target {
             let wasFolder = layoutState.board.tile(target)?.isFolder == true
             var created: String?
