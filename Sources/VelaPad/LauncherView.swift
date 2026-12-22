@@ -249,24 +249,29 @@ final class LauncherView: Plane, NSSearchFieldDelegate {
     }
 
     func setGrid(_ size: GridSize) {
-        guard layoutState.board.grid != size, drag.source == nil else { return }
-        let before = layoutState
-        let page = layoutState.page
-        layoutState.page = layoutState.board.resize(size, currentPage: page)
-        remember(before)
-        preload?.cancel()
-        prepare()
-        persist()
+        applyLayoutOptions(grid: size, hidden: layoutState.hiddenIDs)
     }
 
     func setHidden(_ desired: Set<String>) {
-        guard desired != layoutState.hiddenIDs, drag.source == nil else { return }
+        applyLayoutOptions(grid: layoutState.board.grid, hidden: desired)
+    }
+
+    // Saving both tabs is a single edit. Restore hidden positions against
+    // the old grid before compacting it, then persist exactly once.
+    func applyLayoutOptions(grid: GridSize, hidden: Set<String>) {
+        guard drag.source == nil else { return }
         let before = layoutState
-        layoutState.setHidden(desired, installed: Set(apps.keys))
+        if hidden != before.hiddenIDs { layoutState.setHidden(hidden, installed: Set(apps.keys)) }
+        if grid != before.board.grid {
+            let page = layoutState.page
+            layoutState.page = layoutState.board.resize(grid, currentPage: page)
+        }
         guard layoutState != before else { return }
         remember(before)
-        rebuildIndex()
-        invalidateTiles()
+        if before.hidden != layoutState.hidden {
+            rebuildIndex()
+            invalidateTiles()
+        } else { preload?.cancel() }
         prepare()
         persist()
     }

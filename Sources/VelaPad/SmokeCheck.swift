@@ -399,6 +399,18 @@ import PadCore
         }
         prefs.resetGrid()
         precondition(prefs.grid == GridSize())
+        let all = Set(initial.board.allIDs)
+        let small = GridSize(columns: 3, rows: 2)
+        view.applyLayoutOptions(grid: small, hidden: all)
+        precondition(view.layoutState.board.grid == small && view.cells.isEmpty && view.index.isEmpty)
+        let data = try JSONEncoder().encode(view.layoutState)
+        var saved = try JSONDecoder().decode(SavedLayout.self, from: data)
+        precondition(saved.hiddenIDs == all)
+        saved.setHidden([], installed: all)
+        precondition(saved.board.tiles == initial.board.tiles)
+        view.undoChange()
+        precondition(view.layoutState == initial && view.index.count == all.count)
+        print("PASS · hide all, resize, reload, restore all folders and undo both tabs in one step")
         print("PASS · custom grid, settings, pages, search, folder, round trip and undo")
     }
 

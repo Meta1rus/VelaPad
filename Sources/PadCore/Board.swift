@@ -44,6 +44,8 @@ package struct HiddenTile: Codable, Equatable {
     fileprivate let slot: Int
     fileprivate let onlyTile: Bool
     fileprivate let next: String?
+    fileprivate let previous: String?
+    fileprivate let grid: GridSize?
     fileprivate let folder: String?
     fileprivate let name: String?
     fileprivate let child: Int?
@@ -188,8 +190,9 @@ package struct Board: Codable, Equatable {
         let tile = pages[page][slot]
         guard !tile.isFolder || tile.id != id else { return nil }
         let child = tile.children.firstIndex(of: id)
+        let previous = slot > 0 ? pages[page][slot - 1].id : (page > 0 ? pages[page - 1].last?.id : nil)
         let place = HiddenTile(id: id, page: page, slot: slot, onlyTile: pages[page].count == 1,
-                               next: pages[page].dropFirst(slot + 1).first?.id,
+                               next: pages[page].dropFirst(slot + 1).first?.id, previous: previous, grid: grid,
                                folder: tile.isFolder ? tile.id : nil, name: tile.title,
                                child: child, nextChild: child.flatMap { tile.children.dropFirst($0 + 1).first })
         guard extract(id) != nil else { return nil }
@@ -212,6 +215,11 @@ package struct Board: Codable, Equatable {
         }
         if let next = place.next, let (p, i) = position(next) {
             pages[p].insert(item, at: i)
+        } else if let old = place.grid, old != grid,
+                  let previous = place.previous, let (p, i) = position(previous) {
+            // After resizing, an old page index can land in the middle of
+            // already restored icons. Follow the previous icon across pages.
+            pages[p].insert(item, at: i + 1)
         } else if place.onlyTile || place.page >= pages.count || pages.isEmpty {
             pages.insert([item], at: max(0, min(pages.count, place.page)))
         } else {

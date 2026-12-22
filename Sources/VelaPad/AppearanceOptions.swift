@@ -143,8 +143,8 @@ private final class GridPreview: NSView {
 
     @objc func updateGrid() {
         preview.size = grid
-        count.stringValue = tr("Up to \(grid.capacity) icons per page. Undo the change with ⌘Z.",
-                               "Значков на странице до \(grid.capacity). Изменение можно отменить через ⌘Z.")
+        count.stringValue = tr("Page capacity — \(grid.capacity). Undo with ⌘Z.",
+                               "Значков на странице — \(grid.capacity). Отмена через ⌘Z.")
     }
 
     @objc func resetGrid() {

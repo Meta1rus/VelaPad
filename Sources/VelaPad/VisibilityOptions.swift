@@ -59,7 +59,7 @@ final class VisibilityOptions: NSView, NSSearchFieldDelegate {
     required init?(coder: NSCoder) { fatalError() }
 
     @objc private func updateCount() {
-        summary.stringValue = tr("Hidden apps: ", "Скрыто приложений — ") + String(hiddenIDs.count)
+        summary.stringValue = tr("Hidden apps — ", "Скрыто приложений — ") + String(hiddenIDs.count)
     }
 
     @objc func showAll() {

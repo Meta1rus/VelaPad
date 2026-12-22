@@ -23,3 +23,19 @@ import Testing
     #expect(board.allIDs == ["a","b","c","d","new"])
     #expect(board.pages.allSatisfy { $0.count <= 2 })
 }
+
+@Test func restoringHiddenPagesFollowsNeighborsAfterResizing() throws {
+    let ids = (0..<103).map { "app.\($0)" }
+    for size in [GridSize(columns: 3, rows: 2), GridSize(columns: 12, rows: 8), GridSize(columns: 1, rows: 1)] {
+        var board = Board()
+        board.reconcile(ids)
+        _ = board.group(ids[13], onto: ids[14], title: "Work")
+        let original = board.tiles
+        let places = board.allIDs.reversed().compactMap { board.hide($0) }
+        let encoded = try JSONEncoder().encode(places)
+        board.resize(size, currentPage: 0)
+        for place in try JSONDecoder().decode([HiddenTile].self, from: encoded).reversed() { board.reveal(place) }
+        #expect(board.tiles == original)
+        #expect(board.pages.allSatisfy { $0.count <= size.capacity })
+    }
+}

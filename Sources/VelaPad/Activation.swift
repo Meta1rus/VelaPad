@@ -317,12 +317,19 @@ import ServiceManagement
         let f4Note = NSTextField(wrappingLabelWithString: unavailable
             ? tr("F4 is unavailable. Free the key and click Save to retry.",
                  "F4 занята или недоступна. Освободите клавишу и нажмите «Сохранить» для повторной попытки.")
-            : tr("If the magnifying glass key opens Spotlight, press Fn + F4 to send a function key.",
-                 "Если клавиша с лупой открывает Spotlight, нажмите Fn + F4."))
+            : tr("If the key opens Spotlight, press Fn + F4.",
+                 "Если открывается Spotlight, нажмите Fn + F4."))
         f4Note.textColor = unavailable ? .systemOrange : .secondaryLabelColor
         f4Note.font = .systemFont(ofSize: 12)
         f4Note.frame = NSRect(x: 18, y: 43, width: 346, height: 56)
         box.addSubview(f4Note)
+        let tips = NSTextField(wrappingLabelWithString: tr(
+            "Scroll the wheel to turn pages. Drag an app to the Dock and release it between two icons to keep it there.",
+            "Колесо мыши листает страницы. Чтобы закрепить приложение в Dock, перетащите его между значками программ."))
+        tips.font = .systemFont(ofSize: 12)
+        tips.textColor = .secondaryLabelColor
+        tips.frame = NSRect(x: 18, y: 0, width: 346, height: 49)
+        box.addSubview(tips)
         let trackpad = NSView(frame: NSRect(x: 0, y: 0, width: 364, height: 320))
         let gesture = NSButton(checkboxWithTitle: tr("Four-finger pinch and spread",
                                                 "Сведение и разведение четырёх пальцев"), target: nil, action: nil)
@@ -384,8 +391,7 @@ import ServiceManagement
         dialog.addButton(withTitle: tr("Save", "Сохранить"))
         dialog.addButton(withTitle: tr("Cancel", "Отменить"))
         guard owner.pad.runDialog(dialog) == .alertFirstButtonReturn else { return }
-        owner.pad.setHidden(visibility.hiddenIDs)
-        owner.pad.setGrid(appearance.grid)
+        owner.pad.applyLayoutOptions(grid: appearance.grid, hidden: visibility.hiddenIDs)
         appearance.applyBackground(to: owner.pad)
         if wasWatching != (downloads.state == .on) {
             UserDefaults.standard.set(downloads.state == .on, forKey: "watchDownloads")
