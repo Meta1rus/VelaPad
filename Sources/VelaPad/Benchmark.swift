@@ -61,7 +61,9 @@ extension SmokeCheck {
                     }
                     report("swipe previews", previews)
                     let sign: CGFloat = delta > 0 ? 1 : -1
-                    report("swipe movement", (1...24).map { i in frame {
+                    // This loop measures enqueueing only. Use --check-refresh
+                    // to drive a full swipe over actual display-link callbacks.
+                    report("swipe input queued", (1...24).map { i in frame {
                         pad.followSwipe(delta: sign * (i > 12 ? -11.9 : 13.1), time: Double(i) / 120)
                     } })
                     _ = frame { pad.resetSlide() }
