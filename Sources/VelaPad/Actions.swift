@@ -13,6 +13,29 @@ final class ActionItem: NSMenuItem {
 }
 
 extension LauncherView {
+    // A nonactivating panel can remain above a regular alert, particularly when
+    // a Dock or menu command is invoked while another app owns keyboard focus.
+    @discardableResult
+    func runDialog(_ alert: NSAlert) -> NSApplication.ModalResponse {
+        let panel = window
+        let level = panel?.level
+        let previous = inDialog
+        inDialog = true
+        defer {
+            inDialog = previous
+            if let level { panel?.level = level }
+            if panel?.isVisible == true, NSApp.isActive { panel?.makeKey() }
+        }
+        NSApp.unhide(nil)
+        NSApp.activate()
+        panel?.level = .normal
+        alert.window.level = .modalPanel
+        alert.window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
+        alert.window.center()
+        alert.window.makeKeyAndOrderFront(nil)
+        return alert.runModal()
+    }
+
     func activate(_ item: Tile) {
         if item.isFolder { openFolder(item.id); return }
         if let progress = transfers[item.id], !progress.isFinished {
@@ -53,7 +76,7 @@ extension LauncherView {
         let dialog = NSAlert()
         dialog.messageText = "VelaPad"
         dialog.informativeText = reason
-        dialog.runModal()
+        runDialog(dialog)
     }
 
     func confirmTrash(_ id: String) {
@@ -73,7 +96,7 @@ extension LauncherView {
         dialog.addButton(withTitle: tr("Cancel", "Отменить"))
         let confirm = dialog.addButton(withTitle: tr("Move to Trash", "В Корзину"))
         confirm.hasDestructiveAction = true
-        guard dialog.runModal() == .alertSecondButtonReturn, let current = Catalog.read(app.url),
+        guard runDialog(dialog) == .alertSecondButtonReturn, let current = Catalog.read(app.url),
               current.id == id, current.canTrash else { return }
         do {
             try FileManager.default.trashItem(at: current.url, resultingItemURL: nil)

@@ -309,7 +309,7 @@ import ServiceManagement
         dialog.accessoryView = options
         dialog.addButton(withTitle: tr("Save", "Сохранить"))
         dialog.addButton(withTitle: tr("Cancel", "Отменить"))
-        guard dialog.runModal() == .alertFirstButtonReturn else { return }
+        guard owner.pad.runDialog(dialog) == .alertFirstButtonReturn else { return }
         UserDefaults.standard.set(badges.state == .on, forKey: "dockBadges")
         if owner.visible { owner.dockBadges.start(on: owner.pad) }
         UserDefaults.standard.set(key.indexOfSelectedItem, forKey: "shortcut")

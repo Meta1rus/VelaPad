@@ -21,6 +21,11 @@ struct VelaPad {
             return
         }
         let application = NSApplication.shared
+        if CommandLine.arguments.contains("--benchmark") {
+            application.setActivationPolicy(.prohibited)
+            SmokeCheck.benchmark()
+            return
+        }
         if let position = CommandLine.arguments.firstIndex(of: "--check") {
             application.setActivationPolicy(.prohibited)
             let export = CommandLine.arguments.dropFirst(position + 1).first

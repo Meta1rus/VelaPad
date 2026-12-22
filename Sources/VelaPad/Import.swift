@@ -56,7 +56,7 @@ extension LauncherView {
             }
             dialog.addButton(withTitle: tr("Cancel", "Отменить"))
             dialog.addButton(withTitle: backup == nil ? tr("Import", "Импортировать") : tr("Restore", "Восстановить"))
-            guard dialog.runModal() == .alertSecondButtonReturn else { return }
+            guard runDialog(dialog) == .alertSecondButtonReturn else { return }
             try replaceGrid(board, page: page, backup: backup == nil)
             window?.makeFirstResponder(search)
         } catch LegacyGrid.Failure.unavailable {

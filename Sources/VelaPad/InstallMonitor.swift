@@ -129,6 +129,6 @@ extension LauncherView {
         dialog.informativeText = operation.fileURL?.path ?? operation.localizedDescription
         dialog.addButton(withTitle: tr("Keep", "Продолжить"))
         dialog.addButton(withTitle: tr("Cancel transfer", "Отменить загрузку"))
-        if dialog.runModal() == .alertSecondButtonReturn { operation.cancel() }
+        if runDialog(dialog) == .alertSecondButtonReturn { operation.cancel() }
     }
 }
