@@ -88,7 +88,7 @@ import PadCore
     }
 
     func applicationDidChangeScreenParameters(_ notification: Notification) {
-        if visible { position() }
+        if visible { position(); pad.rebuild() }
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
@@ -124,8 +124,7 @@ import PadCore
         pad.safe = NSEdgeInsets(top: max(frame.maxY - safe.maxY, screen.safeAreaInsets.top),
                                 left: safe.minX - frame.minX, bottom: max(8, safe.minY - frame.minY),
                                 right: frame.maxX - safe.maxX)
-        window.setFrame(frame, display: true)
-        pad.rebuild()
+        window.setFrame(frame, display: false)
     }
 
     func present() {

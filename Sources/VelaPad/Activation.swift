@@ -29,6 +29,7 @@ import ServiceManagement
     private var inactiveSession = false
     private var screensAsleep = false
     private var lastGesture = -Double.infinity
+    private weak var gestureFeedback: NSTextField?
     private var suspended: Bool { sleeping || inactiveSession || screensAsleep }
 
     private var shortcutIndex: Int { UserDefaults.standard.integer(forKey: "shortcut") }
@@ -146,7 +147,7 @@ import ServiceManagement
     }
 
     private func track(_ event: NSEvent) {
-        guard event.type == .gesture, let owner, !owner.pad.inDialog else { return }
+        guard event.type == .gesture else { return }
         let points = event.allTouches().filter {
             $0.type == .indirect && $0.phase.isSubset(of: .touching)
         }.map(\.normalizedPosition)
@@ -155,6 +156,14 @@ import ServiceManagement
     }
 
     func perform(_ direction: Pinch.Direction) {
+        if let gestureFeedback {
+            let text = direction == .inward
+                ? tr("Pinch detected", "Сведение распознано")
+                : tr("Spread detected", "Разведение распознано")
+            gestureFeedback.stringValue = text
+            gestureFeedback.textColor = .systemGreen
+            return
+        }
         guard let owner, !suspended, !owner.pad.inDialog, owner.pad.drag.source == nil,
               NSEvent.pressedMouseButtons == 0 else { return }
         let now = ProcessInfo.processInfo.systemUptime
@@ -195,14 +204,17 @@ import ServiceManagement
     func settings() {
         guard let owner, !owner.pad.inDialog else { return }
         owner.pad.inDialog = true
-        defer { owner.pad.inDialog = false }
+        defer {
+            gestureFeedback = nil
+            owner.pad.inDialog = false
+        }
         NSApp.unhide(nil)
         NSApp.activate()
         let dialog = NSAlert()
         dialog.messageText = tr("VelaPad Settings", "Настройки VelaPad")
         dialog.informativeText = tr("Use the Dock or a shortcut to show or hide your apps.",
                                    "Открывайте и закрывайте меню значком в Dock или с клавиатуры.")
-        let box = NSView(frame: NSRect(x: 0, y: 0, width: 364, height: 222))
+        let box = NSView(frame: NSRect(x: 0, y: 0, width: 364, height: 272))
         func popup(_ text: String, _ items: [String], _ index: Int, y: CGFloat) -> NSPopUpButton {
             let label = NSTextField(labelWithString: text)
             label.frame = NSRect(x: 0, y: y + 4, width: 175, height: 20)
@@ -216,29 +228,34 @@ import ServiceManagement
         }
         let badges = NSButton(checkboxWithTitle: tr("Dock badges (requires Accessibility)",
             "Счётчики Dock (нужен Универсальный доступ)"), target: nil, action: nil)
-        badges.frame = NSRect(x: 0, y: 192, width: 364, height: 24)
+        badges.frame = NSRect(x: 0, y: 242, width: 364, height: 24)
         badges.state = UserDefaults.standard.bool(forKey: "dockBadges") ? .on : .off
         box.addSubview(badges)
-        let key = popup(tr("Shortcut", "Клавиши"), Self.shortcuts.map(\.name), shortcutIndex, y: 158)
-        let corner = popup(tr("Hot corner", "Активный угол"), Self.corners, cornerIndex, y: 123)
+        let key = popup(tr("Shortcut", "Клавиши"), Self.shortcuts.map(\.name), shortcutIndex, y: 208)
+        let corner = popup(tr("Hot corner", "Активный угол"), Self.corners, cornerIndex, y: 173)
         let login = NSButton(checkboxWithTitle: tr("Open at login", "Запускать при входе"), target: nil, action: nil)
-        login.frame = NSRect(x: 0, y: 89, width: 364, height: 24)
+        login.frame = NSRect(x: 0, y: 139, width: 364, height: 24)
         let registered = SMAppService.mainApp.status == .enabled
         login.state = registered ? .on : .off
         box.addSubview(login)
         let gesture = NSButton(checkboxWithTitle: tr("Four-finger pinch and spread",
                                                 "Сведение и разведение четырёх пальцев"), target: nil, action: nil)
-        gesture.frame = NSRect(x: 0, y: 61, width: 364, height: 24)
+        gesture.frame = NSRect(x: 0, y: 111, width: 364, height: 24)
         gesture.state = gestures ? .on : .off
         box.addSubview(gesture)
-        let mode = !gestures ? tr("Off", "Выключено") : Trackpad.shared.running
+        let mode = !gestures ? tr("Gesture off", "Жест выключен") : Trackpad.shared.running
             ? tr("Trackpad connected", "Трекпад подключён") : tr("AppKit fallback", "Резервный режим AppKit")
-        let hint = NSTextField(wrappingLabelWithString: mode + ". " + tr(
-            "Pinch your thumb and three fingers to open. Spread to close. If two launchers appear, check competing gestures.",
-            "Сведите большой и три других пальца, чтобы открыть меню. Разведите их, чтобы закрыть. Один жест может быть назначен и в других программах."))
+        let feedback = NSTextField(labelWithString: mode)
+        feedback.font = .systemFont(ofSize: 13, weight: .semibold)
+        feedback.frame = NSRect(x: 18, y: 80, width: 346, height: 22)
+        box.addSubview(feedback)
+        gestureFeedback = feedback
+        let hint = NSTextField(wrappingLabelWithString: tr(
+            "Test here with your thumb and three fingers. The status above will change without closing this window. Outside settings, pinch opens the grid and spreading closes it.",
+            "Для проверки сведите большой и три других пальца, затем разведите их. Строка выше покажет распознанный жест. Вне настроек сведение открывает сетку, а разведение закрывает её."))
         hint.textColor = .secondaryLabelColor
         hint.font = .systemFont(ofSize: 12)
-        hint.frame = NSRect(x: 0, y: 0, width: 364, height: 55)
+        hint.frame = NSRect(x: 18, y: 0, width: 346, height: 76)
         box.addSubview(hint)
         dialog.accessoryView = box
         dialog.addButton(withTitle: tr("Save", "Сохранить"))

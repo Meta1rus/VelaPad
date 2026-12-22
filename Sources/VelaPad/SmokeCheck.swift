@@ -143,14 +143,24 @@ extension SmokeCheck {
                 return
             }
             print("Activation check · active=\(NSApp.isActive) key=\(app.window.isKeyWindow) editor=\(app.pad.search.currentEditor() != nil) visible=\(app.visible) window=\(app.window.isVisible) alpha=\(app.window.alphaValue) focused=\(focused) after=\(elapsed)s")
-            Trackpad.replay(outward, action: apply)
-            guard !app.visible, !app.window.isVisible, directions == [.inward, .outward] else {
-                fail("outward gesture did not close exactly once")
-            }
             guard visible && focused else { fail("visible=\(visible) focused=\(focused)") }
-            print("PASS · synthetic swipe ignored · real window opened · search focused · window dismissed")
-            fflush(stdout)
-            exit(0)
+            func checkClose() {
+                Trackpad.replay(outward, action: apply)
+                guard !app.visible, !app.window.isVisible, directions == [.inward, .outward] else {
+                    fail("outward gesture did not close exactly once")
+                }
+                print("PASS · synthetic swipe ignored · real window opened · search focused · swipe settled · window dismissed")
+                fflush(stdout)
+                exit(0)
+            }
+            guard app.pad.pageCount > 1 else { checkClose(); return }
+            app.pad.followSwipe(delta: -310, time: 0.5)
+            app.pad.finishSwipe(at: 0.55, cancelled: false)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) {
+                guard app.pad.activePage == 1, app.pad.slide == nil,
+                      abs(app.pad.deck.frame.minX) < 0.01 else { fail("visible swipe did not settle") }
+                checkClose()
+            }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { verify() }
     }
