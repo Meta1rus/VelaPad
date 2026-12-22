@@ -3,7 +3,7 @@ import Carbon.HIToolbox
 import PadCore
 import ServiceManagement
 
-@MainActor final class Activation {
+@MainActor final class Activation: NSObject {
     static let shortcuts: [(name: String, key: Int, modifiers: Int)] = [
         ("⌃⌥Space", kVK_Space, controlKey | optionKey),
         ("F4", kVK_F4, 0),
@@ -210,6 +210,21 @@ import ServiceManagement
         }
     }
 
+    // macOS may assign the very same pinch to the Apps browser. Only read this
+    // preference. Changes always go through the user's own System Settings.
+    static var appleAppGesture: Bool? {
+        let value = CFPreferencesCopyAppValue("trackpadAppBrowseEnabled" as CFString,
+                                              "com.apple.Spotlight" as CFString)
+        return (value as? NSNumber)?.boolValue
+    }
+
+    @objc private func trackpadSettings() {
+        guard let url = URL(string: "x-apple.systempreferences:com.apple.Trackpad-Settings.extension?MoreGestures")
+            else { return }
+        owner?.dismiss(deactivate: false)
+        NSWorkspace.shared.open(url)
+    }
+
     func settings() {
         guard let owner, !owner.pad.inDialog else { return }
         owner.pad.inDialog = true
@@ -221,8 +236,8 @@ import ServiceManagement
         NSApp.activate()
         let dialog = NSAlert()
         dialog.messageText = tr("VelaPad Settings", "Настройки VelaPad")
-        dialog.informativeText = tr("Use the Dock or a shortcut to show or hide your apps.",
-                                   "Открывайте и закрывайте меню значком в Dock или с клавиатуры.")
+        dialog.informativeText = tr("Show the grid from the Dock, keyboard or trackpad.",
+                                   "Открывайте сетку через Dock, клавиатуру или трекпад.")
         let box = NSView(frame: NSRect(x: 0, y: 0, width: 364, height: 272))
         func popup(_ text: String, _ items: [String], _ index: Int, y: CGFloat) -> NSPopUpButton {
             let label = NSTextField(labelWithString: text)
@@ -266,7 +281,32 @@ import ServiceManagement
         hint.font = .systemFont(ofSize: 12)
         hint.frame = NSRect(x: 18, y: 0, width: 346, height: 76)
         box.addSubview(hint)
-        dialog.accessoryView = box
+        let options = NSView(frame: NSRect(x: 0, y: 0, width: 364, height: 356))
+        box.setFrameOrigin(NSPoint(x: 0, y: 84))
+        options.addSubview(box)
+        let note = NSTextField(wrappingLabelWithString: "")
+        note.font = .systemFont(ofSize: 12)
+        note.frame = NSRect(x: 18, y: 32, width: 346, height: 50)
+        switch Self.appleAppGesture {
+        case true:
+            note.textColor = .systemOrange
+            note.stringValue = tr("Spotlight also uses this pinch. Turn off the Apps gesture in Trackpad → More Gestures.",
+                                  "Этот жест также вызывает Spotlight. Отключите сведение пальцев в разделе «Трекпад» → «Другие жесты».")
+        case false:
+            note.stringValue = tr("The macOS pinch to show apps is off. Spotlight is still available from the keyboard.",
+                                  "Системный жест показа приложений выключен. Spotlight по-прежнему доступен с клавиатуры.")
+        case nil:
+            note.stringValue = tr("If two launchers appear, turn off the macOS pinch in Trackpad → More Gestures.",
+                                  "Если открываются два меню, отключите сведение пальцев в разделе «Трекпад» → «Другие жесты».")
+        }
+        options.addSubview(note)
+        let system = NSButton(title: tr("Trackpad Settings…", "Настройки трекпада…"),
+                              target: self, action: #selector(trackpadSettings))
+        system.bezelStyle = .rounded
+        system.sizeToFit()
+        system.setFrameOrigin(NSPoint(x: 12, y: 0))
+        options.addSubview(system)
+        dialog.accessoryView = options
         dialog.addButton(withTitle: tr("Save", "Сохранить"))
         dialog.addButton(withTitle: tr("Cancel", "Отменить"))
         guard dialog.runModal() == .alertFirstButtonReturn else { return }

@@ -5,6 +5,7 @@ import PadCore
 @MainActor enum SmokeCheck {
     static func run(export: String?) throws {
         let apps = Catalog.scan()
+        print("Apple app browser gesture · " + (Activation.appleAppGesture.map { $0 ? "on" : "off" } ?? "unknown"))
         let window = PadWindow(contentRect: NSRect(x: 0, y: 0, width: 1440, height: 900),
                                styleMask: [.borderless], backing: .buffered, defer: false)
         let view = LauncherView(frame: window.frame)
