@@ -1,0 +1,231 @@
+import AppKit
+import PadCore
+
+@MainActor final class IconCache {
+    private let cache = NSCache<NSURL, NSImage>()
+
+    func image(_ app: Application) -> NSImage {
+        if let hit = cache.object(forKey: app.url as NSURL) { return hit }
+        let icon = NSWorkspace.shared.icon(forFile: app.url.path)
+        icon.size = NSSize(width: 128, height: 128)
+        cache.countLimit = 256
+        cache.setObject(icon, forKey: app.url as NSURL)
+        return icon
+    }
+
+    func clear() { cache.removeAllObjects() }
+}
+
+extension NSView {
+    func round(_ radius: CGFloat, fill: NSColor, border: NSColor = .clear) {
+        wantsLayer = true
+        layer?.cornerRadius = radius
+        layer?.cornerCurve = .continuous
+        layer?.backgroundColor = fill.cgColor
+        layer?.borderColor = border.cgColor
+        layer?.borderWidth = 1
+    }
+}
+
+final class TileView: NSView {
+    let tile: Tile
+    let label: String
+    let icons: [NSImage]
+    let removable: Bool
+    var selected = false { didSet { needsDisplay = true } }
+    var dropTarget = false { didSet { needsDisplay = true } }
+    var editing = false { didSet { updateAnimation() } }
+    var progress: Progress? { didSet { needsDisplay = true } }
+    weak var owner: LauncherView?
+    private var start: NSEvent?
+    private var hold: Timer?
+    private var consumed = false
+
+    override var isFlipped: Bool { true }
+    var iconFrame: NSRect {
+        let side = max(24, min(bounds.width * 0.88, bounds.height - 26, 132)).rounded()
+        return NSRect(x: ((bounds.width - side) / 2).rounded(), y: 3, width: side, height: side)
+    }
+    private var closeFrame: NSRect {
+        NSRect(x: iconFrame.minX, y: iconFrame.minY, width: 21, height: 21)
+    }
+
+    init(tile: Tile, owner: LauncherView, frame: NSRect) {
+        self.tile = tile
+        self.owner = owner
+        self.label = tile.title ?? owner.apps[tile.id]?.name ?? ""
+        self.icons = tile.appIDs.prefix(9).compactMap { owner.apps[$0] }.map { owner.cache.image($0) }
+        self.removable = !tile.isFolder && owner.apps[tile.id]?.canTrash == true
+        super.init(frame: frame)
+        wantsLayer = true
+        toolTip = label
+        setAccessibilityElement(true)
+        setAccessibilityRole(.button)
+        setAccessibilityLabel(tile.isFolder ? tr("Folder ", "Папка ") + label : label)
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func accessibilityPerformPress() -> Bool {
+        owner?.activate(tile)
+        return true
+    }
+
+    private func updateAnimation() {
+        needsDisplay = true
+        layer?.removeAnimation(forKey: "jiggle")
+        guard editing, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        let jiggle = CABasicAnimation(keyPath: "transform.rotation.z")
+        jiggle.fromValue = -0.024
+        jiggle.toValue = 0.024
+        jiggle.autoreverses = true
+        jiggle.repeatCount = .infinity
+        jiggle.duration = Double.random(in: 0.095...0.135)
+        jiggle.timeOffset = Double.random(in: 0...0.18)
+        layer?.add(jiggle, forKey: "jiggle")
+    }
+
+    private func drawFolder(_ rect: NSRect) {
+        let body = rect.insetBy(dx: rect.width * 0.087, dy: rect.height * 0.087)
+        let path = NSBezierPath(roundedRect: body, xRadius: body.width * 0.23, yRadius: body.height * 0.23)
+        NSGraphicsContext.saveGraphicsState()
+        let shadow = NSShadow()
+        shadow.shadowBlurRadius = 4
+        shadow.shadowOffset = NSSize(width: 0, height: -2)
+        shadow.shadowColor = .black.withAlphaComponent(0.24)
+        shadow.set()
+        NSColor(white: 0.9, alpha: 0.25).setFill()
+        path.fill()
+        NSGraphicsContext.restoreGraphicsState()
+        NSColor.white.withAlphaComponent(0.32).setStroke()
+        path.lineWidth = 0.8
+        path.stroke()
+        let cell = body.width * 0.27
+        for (i, image) in icons.enumerated() {
+            let item = NSRect(x: body.midX + CGFloat(i % 3 - 1) * cell - cell / 2,
+                              y: body.midY + CGFloat(i / 3 - 1) * cell - cell / 2,
+                              width: cell, height: cell)
+            image.draw(in: item, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+        }
+    }
+
+    private func paintDate(in rect: NSRect) {
+        let now = Date()
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.alignment = .center
+        let formatter = DateFormatter()
+        formatter.locale = Locale.autoupdatingCurrent
+        formatter.setLocalizedDateFormatFromTemplate("EEE")
+        let day = String(Calendar.autoupdatingCurrent.component(.day, from: now))
+        let top = formatter.string(from: now).uppercased()
+        for (text, position, size, weight, tint) in [
+            (top, 0.091, 0.147, NSFont.Weight.semibold, NSColor.white),
+            (day, 0.259, 0.506, NSFont.Weight.light, NSColor.black)
+        ] {
+            let frame = NSRect(x: rect.minX, y: rect.minY + rect.height * position,
+                               width: rect.width, height: rect.height * size * 1.28)
+            (text as NSString).draw(in: frame, withAttributes: [.paragraphStyle: paragraph,
+                .foregroundColor: tint, .font: NSFont.systemFont(ofSize: rect.height * size, weight: weight)])
+        }
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let rect = iconFrame
+        if selected || dropTarget {
+            let highlight = NSBezierPath(roundedRect: rect.insetBy(dx: -2, dy: -2), xRadius: 19, yRadius: 19)
+            NSColor.white.withAlphaComponent(dropTarget ? 0.38 : 0.19).setFill()
+            highlight.fill()
+            NSColor.white.withAlphaComponent(dropTarget ? 0.95 : 0.38).setStroke()
+            highlight.stroke()
+        }
+        NSGraphicsContext.current?.imageInterpolation = .high
+        if tile.isFolder { drawFolder(rect) }
+        else {
+            icons.first?.draw(in: rect, from: .zero, operation: .sourceOver,
+                              fraction: progress == nil ? 1 : 0.54, respectFlipped: true, hints: nil)
+        }
+        if tile.id == "com.apple.iCal" && progress == nil { paintDate(in: rect) }
+        let style = NSMutableParagraphStyle()
+        style.alignment = .center
+        style.lineBreakMode = .byTruncatingTail
+        let shadow = NSShadow()
+        shadow.shadowColor = .black.withAlphaComponent(0.75)
+        shadow.shadowBlurRadius = 3
+        shadow.shadowOffset = NSSize(width: 0, height: -1)
+        let text = NSRect(x: 1, y: rect.maxY + 1, width: bounds.width - 2, height: 21)
+        let size = max(11, min(14, rect.width * 0.145))
+        (label as NSString).draw(in: text, withAttributes: [.foregroundColor: NSColor.white,
+            .font: NSFont.systemFont(ofSize: size, weight: .medium), .paragraphStyle: style, .shadow: shadow])
+        if let progress {
+            let center = NSPoint(x: rect.midX, y: rect.midY)
+            NSColor.black.withAlphaComponent(0.68).setFill()
+            NSBezierPath(ovalIn: NSRect(x: center.x - 19, y: center.y - 19, width: 38, height: 38)).fill()
+            let arc = NSBezierPath()
+            arc.appendArc(withCenter: center, radius: 16, startAngle: -90,
+                          endAngle: CGFloat(progress.fractionCompleted) * 360 - 90)
+            arc.lineWidth = 2
+            NSColor.white.setStroke()
+            arc.stroke()
+            let glyph = progress.isPaused ? "▶" : "Ⅱ"
+            (glyph as NSString).draw(in: NSRect(x: center.x - 14, y: center.y - 9, width: 28, height: 22),
+                withAttributes: [.foregroundColor: NSColor.white, .font: NSFont.systemFont(ofSize: 14),
+                                 .paragraphStyle: style])
+        } else if editing && removable {
+            NSColor(white: 0.95, alpha: 0.98).setFill()
+            NSBezierPath(ovalIn: closeFrame).fill()
+            let mark = NSBezierPath()
+            for sign in [-1.0, 1.0] {
+                mark.move(to: NSPoint(x: closeFrame.midX - 3.5, y: closeFrame.midY - 3.5 * sign))
+                mark.line(to: NSPoint(x: closeFrame.midX + 3.5, y: closeFrame.midY + 3.5 * sign))
+            }
+            mark.lineWidth = 1.7
+            mark.lineCapStyle = .round
+            NSColor.darkGray.setStroke()
+            mark.stroke()
+        }
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        if event.modifierFlags.contains(.control) { rightMouseDown(with: event); return }
+        let point = convert(event.locationInWindow, from: nil)
+        consumed = false
+        if editing && removable && closeFrame.contains(point) {
+            consumed = true
+            owner?.confirmTrash(tile.id)
+            return
+        }
+        start = event
+        alphaValue = 0.72
+        hold = Timer.scheduledTimer(withTimeInterval: 0.65, repeats: false) { [weak self] _ in
+            guard let self, self.start != nil else { return }
+            self.consumed = true
+            self.alphaValue = 1
+            self.owner?.pinnedEdit = true
+        }
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        hold?.invalidate()
+        alphaValue = 1
+        defer { start = nil }
+        guard !consumed, start != nil, bounds.contains(convert(event.locationInWindow, from: nil)) else { return }
+        if event.modifierFlags.contains(.command) && !tile.isFolder { owner?.reveal(tile.id) }
+        else if owner?.pinnedEdit == true && !tile.isFolder { owner?.pinnedEdit = false }
+        else { owner?.activate(tile) }
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let start, let owner else { return }
+        let a = start.locationInWindow, b = event.locationInWindow
+        guard hypot(a.x-b.x, a.y-b.y) >= 5 else { return }
+        hold?.invalidate()
+        consumed = true
+        self.start = nil
+        alphaValue = 1
+        owner.beginDrag(self, event: event)
+    }
+
+    override func rightMouseDown(with event: NSEvent) {
+        owner?.menu(for: tile, event: event)
+    }
+}

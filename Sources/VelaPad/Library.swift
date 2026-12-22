@@ -51,10 +51,11 @@ enum Catalog {
 
         let id = bundle.bundleIdentifier.flatMap { $0.isEmpty ? nil : $0 } ?? "path:" + url.path
         guard id != "io.github.Meta1rus.VelaPad",
-              id != Bundle.main.bundleIdentifier,
+              id != Bundle.main.bundleIdentifier, id != "com.apple.apps.launcher",
               !id.hasPrefix("folder:") else { return nil }
         let base = url.deletingPathExtension().lastPathComponent
-        var name = FileManager.default.displayName(atPath: url.path)
+        var name = (bundle.localizedInfoDictionary?["CFBundleDisplayName"] as? String)
+            ?? FileManager.default.displayName(atPath: url.path)
         if name.lowercased().hasSuffix(".app") { name.removeLast(4) }
         let aliases = [base, info["CFBundleName"] as? String, info["CFBundleDisplayName"] as? String]
             .compactMap { $0 }.filter { !$0.isEmpty && $0 != name }
@@ -83,6 +84,8 @@ enum Catalog {
                 }
             }
         }
+        // The system browser is a Cryptex link and can be omitted by directory enumeration.
+        visit(URL(fileURLWithPath: "/Applications/Safari.app", isDirectory: true))
         extras.forEach(visit)
         return unique.values.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }

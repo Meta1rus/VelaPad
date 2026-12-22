@@ -1,0 +1,176 @@
+import AppKit
+import PadCore
+
+@MainActor final class App: NSObject, NSApplicationDelegate {
+    let pad = LauncherView(frame: .zero)
+    let window = PadWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 680),
+                           styleMask: [.borderless], backing: .buffered, defer: false)
+    var visible = false
+    private var scanVersion = 0
+    private let scanQueue = DispatchQueue(label: "VelaPad.catalog", qos: .userInitiated)
+    private var pendingURLs: [URL] = []
+    private var ready = false
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        window.title = "VelaPad"
+        window.backgroundColor = .clear
+        window.isOpaque = false
+        window.hasShadow = false
+        window.isReleasedWhenClosed = false
+        window.level = .floating
+        window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        window.isMovable = false
+        window.animationBehavior = .none
+        window.contentView = pad
+        window.pad = pad
+        pad.close = { [weak self] in self?.dismiss() }
+        pad.refresh = { [weak self] in self?.rescan() }
+        pad.showSettings = { [weak self] in self?.settings() }
+        installMenu()
+        do { pad.layoutState = try SavedLayout.read() }
+        catch {
+            // Never replace an unreadable layout with a fresh one.
+            pad.storeURL = nil
+            pad.alert(tr("Could not read the layout. Changes will stay in memory. ",
+                         "Не удалось прочитать раскладку. Изменения останутся в памяти. ") + error.localizedDescription)
+        }
+        ready = true
+        if !pendingURLs.isEmpty { pad.addApps(pendingURLs) }
+        if CommandLine.arguments.contains("--background") { rescan() }
+        else { present() }
+    }
+
+    func rescan() {
+        scanVersion += 1
+        let version = scanVersion
+        let extras = pad.layoutState.extras
+        scanQueue.async { [weak self] in
+            let scanned = Catalog.scan(extras: extras)
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.scanVersion == version else { return }
+                if self.pad.drag.source != nil || self.pad.inDialog {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.rescan() }
+                    return
+                }
+                if self.pad.apps != Dictionary(uniqueKeysWithValues: scanned.map { ($0.id, $0) }) {
+                    self.pad.apply(scanned)
+                }
+            }
+        }
+    }
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        if ready { pad.addApps(urls); present() }
+        else { pendingURLs += urls }
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        toggle()
+        return false
+    }
+
+    func applicationDidChangeScreenParameters(_ notification: Notification) {
+        if visible { position() }
+    }
+
+    func applicationDidResignActive(_ notification: Notification) {
+        if visible && !pad.inDialog && pad.drag.source == nil { dismiss(deactivate: false) }
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        if pad.drag.source == nil { pad.persist() }
+    }
+
+    func position() {
+        guard let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) })
+            ?? NSScreen.main else { return }
+        let frame = screen.frame, safe = screen.visibleFrame
+        pad.safe = NSEdgeInsets(top: max(frame.maxY - safe.maxY, screen.safeAreaInsets.top),
+                                left: safe.minX - frame.minX, bottom: max(8, safe.minY - frame.minY),
+                                right: frame.maxX - safe.maxX)
+        window.setFrame(frame, display: true)
+        pad.rebuild()
+    }
+
+    func present() {
+        guard ready, !pad.inDialog else { return }
+        visible = true
+        position()
+        pad.prepare()
+        rescan()
+        NSApp.unhide(nil)
+        NSApp.activate()
+        window.alphaValue = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 1 : 0
+        window.makeKeyAndOrderFront(nil)
+        window.makeFirstResponder(pad.search)
+        if window.alphaValue != 1 {
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0.16
+                window.animator().alphaValue = 1
+                let animation = CABasicAnimation(keyPath: "transform.scale")
+                animation.fromValue = 1.055
+                animation.toValue = 1
+                animation.duration = 0.19
+                animation.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                pad.deck.layer?.add(animation, forKey: "open")
+            }
+        }
+    }
+
+    func dismiss(deactivate: Bool = true) {
+        guard visible else { return }
+        visible = false
+        pad.finishRename()
+        if pad.drag.source == nil { pad.persist() }
+        window.orderOut(nil)
+        if deactivate && NSApp.isActive { NSApp.hide(nil) }
+    }
+
+    func toggle() {
+        if visible { dismiss() } else { present() }
+    }
+
+    func installMenu() {
+        let main = NSMenu()
+        let appMenu = NSMenu()
+        appMenu.addItem(ActionItem(tr("Settings…", "Настройки…"), key: ",") { [weak self] in self?.settings() })
+        appMenu.addItem(ActionItem(tr("Close", "Закрыть"), key: "w") { [weak self] in self?.dismiss() })
+        appMenu.addItem(.separator())
+        appMenu.addItem(withTitle: tr("Quit VelaPad", "Завершить VelaPad"),
+                        action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        let appItem = NSMenuItem()
+        main.addItem(appItem)
+        appItem.submenu = appMenu
+        let edit = NSMenu(title: tr("Edit", "Правка"))
+        let editItem = NSMenuItem()
+        main.addItem(editItem)
+        editItem.submenu = edit
+        for (en, ru, key, action) in [
+            ("Cut", "Вырезать", "x", #selector(NSText.cut(_:))),
+            ("Copy", "Скопировать", "c", #selector(NSText.copy(_:))),
+            ("Paste", "Вставить", "v", #selector(NSText.paste(_:))),
+            ("Select All", "Выбрать всё", "a", #selector(NSText.selectAll(_:)))
+        ] { edit.addItem(withTitle: tr(en, ru), action: action, keyEquivalent: key) }
+        NSApp.mainMenu = main
+    }
+
+    func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
+        let menu = NSMenu()
+        menu.addItem(ActionItem(tr("Settings…", "Настройки…")) { [weak self] in self?.settings() })
+        menu.addItem(.separator())
+        for entry in pad.index {
+            guard let app = pad.apps[entry.id] else { continue }
+            let item = ActionItem(app.name) { [weak self] in self?.pad.activate(Tile(app.id)) }
+            let image = pad.cache.image(app).copy() as? NSImage
+            image?.size = NSSize(width: 18, height: 18)
+            item.image = image
+            menu.addItem(item)
+        }
+        return menu
+    }
+
+    func settings() {
+        pad.alert(tr("Type to search. Drag an icon over another to group apps. Hold Option to edit.",
+                     "Начните вводить название для поиска. Перетащите значок на другой для создания папки. Удерживайте Option для редактирования."))
+    }
+}

@@ -1,0 +1,354 @@
+import AppKit
+import PadCore
+
+class Plane: NSView {
+    override var isFlipped: Bool { true }
+}
+
+final class Shade: Plane {
+    override func draw(_ dirtyRect: NSRect) {
+        let solid = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
+        let colors: [NSColor] = [
+            .init(srgbRed: 0.06, green: 0.10, blue: 0.18, alpha: solid ? 1 : 0.23),
+            .init(srgbRed: 0.015, green: 0.03, blue: 0.08, alpha: solid ? 1 : 0.37)
+        ]
+        NSGradient(colors: colors)?.draw(in: bounds, angle: 90)
+    }
+}
+
+final class PageDot: NSButton {
+    var active = false
+    override func draw(_ dirtyRect: NSRect) {
+        let size: CGFloat = active ? 8 : 7
+        NSColor.white.withAlphaComponent(active ? 1 : 0.42).setFill()
+        NSBezierPath(ovalIn: NSRect(x: bounds.midX - size / 2, y: bounds.midY - size / 2,
+                                    width: size, height: size)).fill()
+    }
+}
+
+final class LauncherView: Plane, NSSearchFieldDelegate {
+    var layoutState = SavedLayout()
+    var apps: [String: Application] = [:]
+    var index: [IndexEntry] = []
+    let cache = IconCache()
+    var storeURL: URL? = SavedLayout.location
+    var folderID: String?
+    var folderPage = 0
+    var resultPage = 0
+    var activePage: Int {
+        get { searching ? resultPage : folderID != nil ? folderPage : layoutState.page }
+        set {
+            if searching { resultPage = newValue }
+            else if folderID != nil { folderPage = newValue }
+            else { layoutState.page = newValue }
+        }
+    }
+    var pageCount = 1
+    var selected: Int? { didSet { updateSelection() } }
+    var cells: [TileView] = []
+    var pinnedEdit = false { didSet { updateEditing() } }
+    var optionDown = false { didSet { updateEditing() } }
+    var editing: Bool { pinnedEdit || optionDown }
+    let deck = Plane()
+    let panel = Plane()
+    let search = NSSearchField()
+    let titleField = NSTextField()
+    private let shade = Shade()
+    private let backdrop = NSVisualEffectView()
+    private let dots = Plane()
+    private let message = NSTextField(labelWithString: "")
+    var grid = NSRect.zero
+    var columns = Board.columns
+    var rows = Board.rows
+    var tileSize = NSSize.zero
+    var safe = NSEdgeInsets(top: 28, left: 0, bottom: 60, right: 0)
+    var searching: Bool { !search.stringValue.isEmpty }
+    var close: () -> Void = {}
+    var refresh: () -> Void = {}
+    var showSettings: () -> Void = {}
+    var transfers: [String: Progress] = [:]
+    var drag = DragState()
+    var scroll = ScrollState()
+    private var undoLayouts: [Board] = []
+    private var saved: SavedLayout?
+    private var lastSize = NSSize.zero
+    var inDialog = false
+
+    override var acceptsFirstResponder: Bool { true }
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        appearance = NSAppearance(named: .vibrantDark)
+        backdrop.material = .fullScreenUI
+        backdrop.blendingMode = .behindWindow
+        backdrop.state = .active
+        for view in [backdrop, shade, panel, deck, search, titleField, dots, message] { addSubview(view) }
+        deck.wantsLayer = true
+        panel.round(34, fill: NSColor(white: 0.1, alpha: 0.64), border: .white.withAlphaComponent(0.21))
+        search.placeholderString = tr("Search", "Поиск")
+        search.focusRingType = .none
+        search.font = .systemFont(ofSize: 14)
+        search.controlSize = .large
+        search.alignment = .center
+        search.delegate = self
+        search.sendsSearchStringImmediately = true
+        search.target = self
+        search.action = #selector(searchChanged)
+        search.setAccessibilityLabel(tr("Search apps", "Поиск приложений"))
+        titleField.isBezeled = false
+        titleField.drawsBackground = false
+        titleField.alignment = .center
+        titleField.textColor = .white
+        titleField.focusRingType = .none
+        titleField.font = .systemFont(ofSize: 26, weight: .medium)
+        titleField.delegate = self
+        titleField.setAccessibilityLabel(tr("Folder name", "Имя папки"))
+        message.textColor = .white
+        message.font = .systemFont(ofSize: 21, weight: .medium)
+        message.alignment = .center
+        registerForDraggedTypes([.fileURL, .velaTile])
+        allowedTouchTypes = [.indirect]
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func layout() {
+        super.layout()
+        if bounds.size != lastSize {
+            lastSize = bounds.size
+            rebuild()
+        }
+    }
+
+    func apply(_ list: [Application]) {
+        guard !list.isEmpty else { return }
+        let previous = Set(apps.keys)
+        apps = Dictionary(uniqueKeysWithValues: list.map { ($0.id, $0) })
+        if previous != Set(apps.keys) { undoLayouts.removeAll() }
+        index = list.map(\.indexEntry)
+        Catalog.update(&layoutState.board, using: list)
+        if let folderID, layoutState.board.tile(folderID)?.isFolder != true { self.folderID = nil }
+        layoutState.page = max(0, min(layoutState.page, layoutState.board.pages.count - 1))
+        rebuild()
+        persist()
+    }
+
+    func persist() {
+        guard let storeURL, saved != layoutState else { return }
+        do {
+            try layoutState.write(at: storeURL)
+            saved = layoutState
+        } catch { alert(error.localizedDescription) }
+    }
+
+    func change(_ edit: (inout Board) -> Void) {
+        let before = layoutState.board
+        edit(&layoutState.board)
+        if before != layoutState.board {
+            undoLayouts.append(before)
+            if undoLayouts.count > 30 { undoLayouts.removeFirst() }
+        }
+        layoutState.page = min(layoutState.page, max(0, layoutState.board.pages.count - 1))
+        persist()
+    }
+
+    func undoChange() {
+        guard let restored = undoLayouts.popLast() else { return }
+        layoutState.board = restored
+        folderID = nil
+        pinnedEdit = false
+        clearSearch()
+        rebuild()
+        persist()
+    }
+
+    func prepare() {
+        folderID = nil
+        selected = nil
+        pinnedEdit = false
+        optionDown = NSEvent.modifierFlags.contains(.option)
+        drag = DragState()
+        clearSearch()
+        rebuild()
+    }
+
+    func clearSearch() {
+        search.stringValue = ""
+        resultPage = 0
+        selected = nil
+    }
+
+    @objc func searchChanged() {
+        folderID = nil
+        resultPage = 0
+        selected = searching ? 0 : nil
+        rebuild()
+    }
+
+    func controlTextDidChange(_ notification: Notification) {
+        if notification.object as? NSSearchField === search { searchChanged() }
+    }
+
+    func controlTextDidEndEditing(_ notification: Notification) {
+        if notification.object as? NSTextField === titleField { finishRename() }
+    }
+
+    func finishRename() {
+        guard let id = folderID else { return }
+        change { $0.rename(id, to: titleField.stringValue) }
+        titleField.stringValue = layoutState.board.tile(id)?.title ?? ""
+    }
+
+    func openFolder(_ id: String, rename: Bool = false) {
+        guard let tile = layoutState.board.tile(id), tile.isFolder else { return }
+        clearSearch()
+        folderID = id
+        folderPage = 0
+        titleField.stringValue = tile.title ?? ""
+        rebuild(zoom: true)
+        window?.makeFirstResponder(rename ? titleField : self)
+        if rename { titleField.selectText(nil) }
+    }
+
+    func closeFolder() {
+        guard folderID != nil else { return }
+        finishRename()
+        folderID = nil
+        selected = nil
+        rebuild(zoom: true)
+        window?.makeFirstResponder(search)
+    }
+
+    func pageItems() -> [Tile] {
+        let board = layoutState.board
+        let capacity = columns * rows
+        let flat: [Tile]
+        if searching {
+            flat = IndexEntry.matches(search.stringValue, in: index).map(Tile.init)
+        } else if let folderID {
+            flat = (board.tile(folderID)?.children ?? []).map(Tile.init)
+        } else {
+            pageCount = max(1, board.pages.count)
+            if let source = drag.source, let pos = board.position(source),
+               pos.page < board.pages.count - 1 || board.pages[pos.page].count > 1 ||
+               board.pages[pos.page][pos.index].children.count > 1 {
+                pageCount += 1
+            }
+            activePage = min(max(0, activePage), pageCount - 1)
+            return board.pages.indices.contains(activePage) ? board.pages[activePage] : []
+        }
+        pageCount = max(1, (flat.count + capacity - 1) / capacity)
+        activePage = min(max(0, activePage), pageCount - 1)
+        return Array(flat.dropFirst(activePage * capacity).prefix(capacity))
+    }
+
+    private func positionControls() {
+        backdrop.frame = bounds
+        shade.frame = bounds
+        let available = NSRect(x: safe.left, y: safe.top, width: max(360, bounds.width - safe.left - safe.right),
+                               height: max(270, bounds.height - safe.top - safe.bottom))
+        let folder = folderID != nil
+        panel.isHidden = !folder
+        titleField.isHidden = !folder
+        search.isHidden = folder
+        search.frame = NSRect(x: available.midX - 122, y: available.minY + 13, width: 244, height: 32).integral
+        columns = folder ? 5 : Board.columns
+        rows = folder ? 3 : Board.rows
+        let maxHeight = available.height - (folder ? 142 : 112)
+        let height = max(120, min(maxHeight, folder ? available.height * 0.59 : 950))
+        let width = min(available.width * (folder ? 0.73 : 0.89),
+                        height / CGFloat(rows) * CGFloat(columns) * 1.36)
+        grid = NSRect(x: available.midX - width / 2,
+                      y: available.midY - height / 2 + (folder ? 15 : 8),
+                      width: width, height: height).integral
+        tileSize = NSSize(width: grid.width / CGFloat(columns), height: grid.height / CGFloat(rows))
+        deck.frame = grid
+        panel.frame = NSRect(x: grid.minX - 25, y: grid.minY - 67, width: grid.width + 50, height: grid.height + 118)
+        titleField.frame = NSRect(x: grid.midX - grid.width * 0.39, y: grid.minY - 50,
+                                  width: grid.width * 0.78, height: 36)
+        message.frame = NSRect(x: available.minX, y: available.midY - 16, width: available.width, height: 32)
+    }
+
+    func frameForSlot(_ i: Int) -> NSRect {
+        let box = NSRect(x: CGFloat(i % columns) * tileSize.width, y: CGFloat(i / columns) * tileSize.height,
+                         width: tileSize.width, height: tileSize.height)
+        let width = min(box.width - 6, 178)
+        let height = min(box.height - 4, 161, width * 0.89 + 27)
+        return NSRect(x: box.midX - width / 2, y: box.midY - height / 2, width: width, height: height).integral
+    }
+
+    func rebuild(transition: Int = 0, zoom: Bool = false) {
+        guard bounds.width > 0 else { return }
+        positionControls()
+        let items = pageItems()
+        if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion && (transition != 0 || zoom) {
+            let animation = CATransition()
+            animation.type = transition == 0 ? .fade : .push
+            animation.subtype = transition < 0 ? .fromLeft : .fromRight
+            animation.duration = 0.2
+            animation.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            deck.layer?.add(animation, forKey: "page")
+        }
+        deck.subviews = []
+        cells = items.enumerated().map { i, item in
+            let cell = TileView(tile: item, owner: self, frame: frameForSlot(i))
+            cell.editing = editing
+            cell.progress = transfers[item.id]
+            cell.alphaValue = item.id == drag.source ? 0.22 : 1
+            deck.addSubview(cell)
+            return cell
+        }
+        if let selected, !cells.indices.contains(selected) { self.selected = cells.isEmpty ? nil : 0 }
+        updateSelection()
+        message.isHidden = !items.isEmpty || drag.source != nil
+        message.stringValue = searching ? tr("No results", "Ничего не найдено") : tr("Looking for apps…", "Поиск приложений…")
+        dots.subviews = []
+        let step = min(22.0, grid.width / CGFloat(pageCount))
+        let y = folderID == nil ? min(grid.maxY + 8, bounds.height - safe.bottom - 27) : grid.maxY + 7
+        dots.frame = NSRect(x: grid.midX - step * CGFloat(pageCount) / 2, y: y,
+                            width: step * CGFloat(pageCount), height: 30)
+        for i in 0..<pageCount {
+            let dot = PageDot(frame: NSRect(x: CGFloat(i) * step, y: 0, width: step, height: 30))
+            dot.active = activePage == i
+            dot.tag = i
+            dot.target = self
+            dot.action = #selector(clickedPage(_:))
+            dot.title = ""
+            dot.isBordered = false
+            dot.setAccessibilityLabel(tr("Page ", "Страница ") + String(i + 1))
+            dot.setAccessibilityValue(dot.active ? 1 : 0)
+            dots.addSubview(dot)
+        }
+    }
+
+    @objc private func clickedPage(_ sender: PageDot) { turn(to: sender.tag) }
+
+    func turn(to page: Int) {
+        guard (0..<pageCount).contains(page), page != activePage else { return }
+        let direction = page - activePage
+        activePage = page
+        selected = searching ? 0 : nil
+        rebuild(transition: direction)
+        if drag.source == nil { persist() }
+    }
+
+    private func updateSelection() {
+        for (i, cell) in cells.enumerated() { cell.selected = selected == i }
+    }
+
+    private func updateEditing() {
+        for cell in cells where cell.editing != editing { cell.editing = editing }
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        if event.modifierFlags.contains(.control) { rightMouseDown(with: event) }
+        else if pinnedEdit { pinnedEdit = false }
+        else if folderID != nil {
+            if !panel.frame.contains(point) { closeFolder() }
+            else { window?.makeFirstResponder(self) }
+        } else { close() }
+    }
+
+    override func rightMouseDown(with event: NSEvent) { menu(for: nil, event: event) }
+}
