@@ -3,6 +3,20 @@ import AppKit
 @main
 struct VelaPad {
     @MainActor static func main() throws {
+        // An explicit setup command is separate from ordinary launches and
+        // diagnostics. Never undo a later opt-out in macOS Login Items.
+        if CommandLine.arguments.contains("--login-status") || CommandLine.arguments.contains("--enable-login") {
+            if CommandLine.arguments.contains("--enable-login") {
+                guard Bundle.main.bundleURL.pathExtension == "app" else {
+                    print("Run --enable-login from the installed VelaPad.app bundle.")
+                    exit(1)
+                }
+                do { try LoginItem.setEnabled(true) }
+                catch { print(error.localizedDescription); exit(1) }
+            }
+            print("VelaPad login item · \(LoginItem.report())")
+            return
+        }
         if CommandLine.arguments.contains("--check-watcher") {
             try SmokeCheck.watchFixture()
             return

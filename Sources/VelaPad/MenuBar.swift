@@ -57,6 +57,15 @@ import PadCore
         let title = app.visible ? tr("Hide VelaPad", "Скрыть VelaPad") : tr("Open VelaPad", "Открыть VelaPad")
         menu.addItem(ActionItem(title) { [weak app] in app?.toggle() })
         menu.addItem(ActionItem(tr("Settings…", "Настройки…"), key: ",") { [weak app] in app?.settings() })
+        let status = LoginItem.status
+        let login = ActionItem(status == .requiresApproval
+            ? tr("Allow launch at login…", "Разрешить запуск при входе…")
+            : tr("Start at login", "Запускать при входе")) { [weak app] in
+            guard let app else { return }
+            LoginItem.change(status != .enabled, for: app)
+        }
+        login.state = status == .enabled ? .on : .off
+        menu.addItem(login)
         menu.addItem(.separator())
         let list = NSMenuItem(title: tr("Applications", "Приложения"), action: nil, keyEquivalent: "")
         let submenu = NSMenu(title: list.title)
@@ -113,6 +122,13 @@ import PadCore
 extension SmokeCheck {
     static func menuWindow(_ app: App) {
         precondition(app.pad.storeURL == nil && NSApp.activationPolicy() == .accessory)
+        let event = NSAppleEventDescriptor(eventClass: kCoreEventClass, eventID: kAEOpenApplication,
+            targetDescriptor: nil, returnID: AEReturnID(kAutoGenerateReturnID),
+            transactionID: AETransactionID(kAnyTransactionID))
+        precondition(!LoginItem.background(event: event, arguments: []))
+        precondition(LoginItem.background(event: nil, arguments: ["--background"]))
+        event.setParam(NSAppleEventDescriptor(enumCode: keyAELaunchedAsLogInItem), forKeyword: keyAEPropData)
+        precondition(LoginItem.background(event: event, arguments: []))
         let tray = app.tray
         tray.install(for: app)
         let button = tray.item!.button!
@@ -123,6 +139,8 @@ extension SmokeCheck {
         precondition(button.title == " 2")
         tray.updateDownloads(0)
         let menu = tray.menu()
+        precondition((menu.items[2].state == .on) == (LoginItem.status == .enabled))
+        print("PASS · manual and login events · menu status matches macOS · \(LoginItem.report())")
         let apps = menu.items.compactMap(\.submenu).first!
         tray.menuNeedsUpdate(apps)
         precondition(apps.numberOfItems == app.pad.index.count && button.title.isEmpty)

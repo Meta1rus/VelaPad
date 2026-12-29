@@ -25,6 +25,8 @@ import PadCore
     private var checkingWindow: Bool { benchmarkWindow || checkRefresh || checkF4 || checkMenu || CommandLine.arguments.contains("--check-gesture-window") }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        let background = LoginItem.background(event: NSAppleEventManager.shared().currentAppleEvent,
+                                              arguments: CommandLine.arguments)
         window.delegate = self
         window.title = "VelaPad"
         window.becomesKeyOnlyIfNeeded = false
@@ -70,8 +72,7 @@ import PadCore
         activation.start(self)
         installs.start(self)
         if !pendingURLs.isEmpty { pad.addApps(pendingURLs) }
-        let loginLaunch = NSAppleEventManager.shared().currentAppleEvent?.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem
-        if loginLaunch || CommandLine.arguments.contains("--background") { rescan() }
+        if background { rescan() }
         else { present() }
     }
 

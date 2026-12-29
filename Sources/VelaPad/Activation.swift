@@ -312,10 +312,14 @@ import ServiceManagement
         let key = popup(tr("Shortcut", "Клавиши"), indices.map { Self.shortcuts[$0].name },
                         indices.firstIndex(of: shortcutIndex) ?? 0, y: 208)
         let corner = popup(tr("Hot corner", "Активный угол"), Self.corners, cornerIndex, y: 173)
-        let login = NSButton(checkboxWithTitle: tr("Open at login", "Запускать при входе"), target: nil, action: nil)
+        let login = NSButton(checkboxWithTitle: tr("Start in the menu bar at login",
+            "Запускать в строке меню при входе"), target: nil, action: nil)
         login.frame = NSRect(x: 0, y: 139, width: 364, height: 24)
-        let registered = SMAppService.mainApp.status == .enabled
-        login.state = registered ? .on : .off
+        let registered = LoginItem.status
+        login.state = registered == .enabled ? .on : .off
+        if registered == .requiresApproval {
+            login.title = tr("Allow launch at login in macOS…", "Разрешить запуск при входе в macOS…")
+        }
         box.addSubview(login)
         let f4 = NSButton(checkboxWithTitle: tr("Open and close VelaPad with F4",
                                                  "Открывать и закрывать VelaPad по F4"), target: nil, action: nil)
@@ -414,12 +418,8 @@ import ServiceManagement
         UserDefaults.standard.set(corner.indexOfSelectedItem, forKey: "corner")
         UserDefaults.standard.set(gesture.state == .on, forKey: "pinch")
         configure()
-        if registered != (login.state == .on) {
-            do {
-                if registered { try SMAppService.mainApp.unregister() }
-                else { try SMAppService.mainApp.register() }
-                if SMAppService.mainApp.status == .requiresApproval { SMAppService.openSystemSettingsLoginItems() }
-            } catch { owner.pad.alert(error.localizedDescription) }
+        if (registered == .enabled) != (login.state == .on) {
+            LoginItem.change(login.state == .on, for: owner)
         }
     }
 }
