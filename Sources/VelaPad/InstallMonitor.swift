@@ -118,15 +118,14 @@ import PadCore
         if current.isEmpty {
             tick?.invalidate()
             tick = nil
-            NSApp.dockTile.badgeLabel = nil
         } else {
-            NSApp.dockTile.badgeLabel = String(current.count)
             if tick == nil {
                 tick = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
                     MainActor.assumeIsolated { self?.synchronize() }
                 }
             }
         }
+        app.tray.updateDownloads(current.count)
         app.pad.showTransfers(Array(current))
     }
 

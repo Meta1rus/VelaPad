@@ -41,7 +41,7 @@ struct VelaPad {
             return
         }
         let delegate = App()
-        application.setActivationPolicy(.regular)
+        application.setActivationPolicy(.accessory)
         application.delegate = delegate
         withExtendedLifetime(delegate) { application.run() }
     }

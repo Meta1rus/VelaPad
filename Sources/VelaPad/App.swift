@@ -5,6 +5,7 @@ import PadCore
     let dockBadges = DockBadges()
     let installs = InstallMonitor()
     let activation = Activation()
+    let tray = MenuBar()
     let pad = LauncherView(frame: .zero)
     let window = PadWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 680),
                            styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
@@ -20,7 +21,8 @@ import PadCore
     private let benchmarkWindow = CommandLine.arguments.contains("--benchmark-window")
     private let checkRefresh = CommandLine.arguments.contains("--check-refresh")
     private let checkF4 = CommandLine.arguments.contains("--check-f4-window")
-    private var checkingWindow: Bool { benchmarkWindow || checkRefresh || checkF4 || CommandLine.arguments.contains("--check-gesture-window") }
+    private let checkMenu = CommandLine.arguments.contains("--check-menu-window")
+    private var checkingWindow: Bool { benchmarkWindow || checkRefresh || checkF4 || checkMenu || CommandLine.arguments.contains("--check-gesture-window") }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         window.delegate = self
@@ -48,13 +50,15 @@ import PadCore
             ready = true
             activation.owner = self
             DispatchQueue.main.async {
-                if self.checkF4 { SmokeCheck.f4Window(self) }
+                if self.checkMenu { SmokeCheck.menuWindow(self) }
+                else if self.checkF4 { SmokeCheck.f4Window(self) }
                 else if self.checkRefresh { RefreshCheck.start(self) }
                 else if self.benchmarkWindow { SmokeCheck.measureDrawing(self) }
                 else { SmokeCheck.gestureWindow(self) }
             }
             return
         }
+        tray.install(for: self)
         do { pad.layoutState = try SavedLayout.read() }
         catch {
             // Never replace an unreadable layout with a fresh one.
@@ -136,6 +140,7 @@ import PadCore
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        tray.remove()
         installs.stop()
         activation.stop()
         if pad.drag.source == nil { pad.persist() }
@@ -213,7 +218,7 @@ import PadCore
             self.window.orderOut(nil)
             self.pad.layer?.removeAnimation(forKey: "fade")
             self.window.ignoresMouseEvents = false
-            if deactivate && NSApp.isActive { NSApp.hide(nil) }
+            if deactivate && NSApp.isActive { NSApp.deactivate() }
         }
         guard animated, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
             finish()
@@ -254,25 +259,6 @@ import PadCore
             ("Select All", "Выбрать всё", "a", #selector(NSText.selectAll(_:)))
         ] { edit.addItem(withTitle: tr(en, ru), action: action, keyEquivalent: key) }
         NSApp.mainMenu = main
-    }
-
-    func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
-        let menu = NSMenu()
-        menu.addItem(ActionItem(tr("Settings…", "Настройки…")) { [weak self] in self?.settings() })
-        pad.addLayoutCommands(to: menu)
-        menu.addItem(ActionItem(tr("App Store downloads", "Загрузки App Store")) { [weak self] in
-            self?.pad.openStore()
-        })
-        menu.addItem(.separator())
-        for entry in pad.index {
-            guard let app = pad.apps[entry.id] else { continue }
-            let item = ActionItem(pad.label(for: app)) { [weak self] in self?.pad.activate(Tile(app.id)) }
-            let image = pad.cache.image(app).copy() as? NSImage
-            image?.size = NSSize(width: 18, height: 18)
-            item.image = image
-            menu.addItem(item)
-        }
-        return menu
     }
 
     func settings() { activation.settings() }
