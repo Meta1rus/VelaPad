@@ -1,7 +1,6 @@
 import AppKit
 import Carbon.HIToolbox
 import PadCore
-import ServiceManagement
 
 @MainActor final class Activation: NSObject {
     static let shortcuts: [(name: String, key: Int, modifiers: Int)] = [
@@ -269,6 +268,7 @@ import ServiceManagement
         let dialog = NSAlert()
         dialog.messageText = tr("VelaPad Settings", "Настройки VelaPad")
         let appearance = AppearanceOptions(grid: owner.pad.layoutState.board.grid)
+        let glass = GlassOptions(theme: owner.pad.glass)
         let visibility = VisibilityOptions(pad: owner.pad)
         let box = NSView(frame: NSRect(x: 0, y: 0, width: 364, height: 320))
         let downloads = NSButton(checkboxWithTitle: tr("Add apps from Downloads automatically",
@@ -385,7 +385,7 @@ import ServiceManagement
         system.sizeToFit()
         system.setFrameOrigin(NSPoint(x: 12, y: 45))
         trackpad.addSubview(system)
-        let tabs = NSTabView(frame: NSRect(x: 0, y: 0, width: 450, height: 456))
+        let tabs = NSTabView(frame: NSRect(x: 0, y: 0, width: 515, height: 456))
         func tab(_ title: String, _ content: NSView) {
             let item = NSTabViewItem(identifier: title)
             item.label = title
@@ -398,6 +398,7 @@ import ServiceManagement
         }
         tab(tr("General", "Основные"), box)
         tab(tr("Appearance", "Оформление"), appearance)
+        tab("Liquid Glass", glass)
         tab(tr("Hidden apps", "Скрытые"), visibility)
         tab(tr("Trackpad", "Трекпад"), trackpad)
         dialog.accessoryView = tabs
@@ -405,6 +406,11 @@ import ServiceManagement
         dialog.addButton(withTitle: tr("Cancel", "Отменить")).keyEquivalent = "\u{1b}"
         guard owner.pad.runDialog(dialog) == .alertFirstButtonReturn else { return }
         owner.pad.applyLayoutOptions(grid: appearance.grid, hidden: visibility.hiddenIDs)
+        if glass.theme != owner.pad.glass {
+            glass.theme.save()
+            owner.pad.applyGlass(glass.theme)
+            owner.pad.rebuild()
+        }
         appearance.applyBackground(to: owner.pad)
         if wasWatching != (downloads.state == .on) {
             UserDefaults.standard.set(downloads.state == .on, forKey: "watchDownloads")

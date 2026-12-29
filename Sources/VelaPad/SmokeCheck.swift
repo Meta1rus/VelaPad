@@ -368,6 +368,24 @@ import PadCore
     private static func checkGlass(_ view: LauncherView) {
         let initialTheme = view.glass
         let state = view.layoutState
+        let saved = GlassTheme.saved
+        let options = GlassOptions(theme: GlassTheme())
+        let slider = options.subviews.compactMap { $0 as? NSSlider }.last!
+        slider.integerValue = 15
+        slider.sendAction(slider.action, to: slider.target)
+        precondition(options.theme.roundness == 15)
+        let buttons = options.subviews.compactMap { $0 as? NSButton }
+        buttons.first { $0.toolTip == tr("Mint", "Мятный") }!.performClick(nil)
+        buttons.first { $0.title == tr("Folders", "Папки") }!.performClick(nil)
+        precondition(options.theme.tint == .mint && !options.theme.uses(.folders))
+        let segmented = options.subviews.compactMap { $0 as? NSSegmentedControl }.first!
+        segmented.selectedSegment = 2
+        segmented.sendAction(segmented.action, to: segmented.target)
+        precondition(options.theme.style == .classic && !slider.isEnabled)
+        options.resetGlass()
+        precondition(options.theme == GlassTheme() && slider.isEnabled)
+        precondition(saved == GlassTheme.saved && view.glass == initialTheme)
+        print("PASS · preview tint, roundness, folder toggle, classic and reset leave saved settings unchanged")
         var theme = GlassTheme()
         theme.tint = .violet
         view.applyGlass(theme)
