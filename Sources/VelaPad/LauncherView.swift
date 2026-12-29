@@ -48,7 +48,11 @@ final class LauncherView: Plane, NSSearchFieldDelegate {
     let viewport = Plane()
     let pageTrack = Plane()
     let deck = Plane()
-    let panel = Plane()
+    var glass = GlassTheme.saved
+    var reduceTransparency = false
+    let panel = GlassSurface()
+    let searchSurface = GlassSurface()
+    let pageSurface = GlassSurface()
     let search = NSSearchField()
     let titleField = NSTextField()
     let shade = Backdrop()
@@ -89,7 +93,9 @@ final class LauncherView: Plane, NSSearchFieldDelegate {
         super.init(frame: frame)
         wantsLayer = true
         appearance = NSAppearance(named: .vibrantDark)
-        for view in [shade, panel, viewport, search, titleField, dots, message] { addSubview(view) }
+        for view in [shade, panel, viewport, searchSurface, search, titleField, pageSurface, dots, message] {
+            addSubview(view)
+        }
         viewport.wantsLayer = true
         viewport.layer?.masksToBounds = true
         viewport.addSubview(pageTrack)
@@ -97,7 +103,6 @@ final class LauncherView: Plane, NSSearchFieldDelegate {
         pageTrack.layer?.masksToBounds = false
         pageTrack.addSubview(deck)
         deck.wantsLayer = true
-        panel.round(34, fill: NSColor(white: 0.08, alpha: 0.49), border: .white.withAlphaComponent(0.21))
         search.placeholderString = tr("Search", "Поиск")
         search.focusRingType = .none
         search.font = .systemFont(ofSize: 14)
@@ -108,6 +113,9 @@ final class LauncherView: Plane, NSSearchFieldDelegate {
         search.target = self
         search.action = #selector(searchChanged)
         search.setAccessibilityLabel(tr("Search apps", "Поиск приложений"))
+        applyGlass(glass)
+        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(systemAppearanceChanged(_:)),
+            name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
         titleField.isBezeled = false
         titleField.drawsBackground = false
         titleField.alignment = .center
@@ -202,6 +210,12 @@ final class LauncherView: Plane, NSSearchFieldDelegate {
         cache.clear()
         for cell in reusable.values { cell.invalidateArtwork() }
         refresh()
+    }
+
+    func refreshGlassTiles() {
+        for cell in reusable.values where cell.tile.isFolder || cell.selected || cell.dropTarget {
+            cell.updateGlass()
+        }
     }
 
     func persist() {
@@ -377,7 +391,7 @@ final class LauncherView: Plane, NSSearchFieldDelegate {
     private func expandFolder(from icon: NSRect) {
         let start = CGPoint(x: icon.midX, y: icon.midY)
         let scale = min(0.35, max(0.1, icon.width / panel.frame.width))
-        for view in [panel, viewport, titleField, dots] {
+        for view in [panel, viewport, titleField, pageSurface, dots] {
             guard let layer = view.layer else { continue }
             let grow = CABasicAnimation(keyPath: "transform.scale")
             grow.fromValue = scale
@@ -444,6 +458,8 @@ final class LauncherView: Plane, NSSearchFieldDelegate {
         titleField.isHidden = !folder
         search.isHidden = folder
         search.frame = NSRect(x: available.midX - 122, y: available.minY + 13, width: 244, height: 32).integral
+        searchSurface.isHidden = folder || !glass.uses(.search)
+        searchSurface.frame = search.frame.insetBy(dx: -10, dy: -3)
         let size = layoutState.board.grid
         columns = size.columns
         rows = size.rows
@@ -522,7 +538,7 @@ final class LauncherView: Plane, NSSearchFieldDelegate {
 
     func rebuild(transition: Int = 0, zoom: Bool = false, axis: PageAxis = .horizontal) {
         guard bounds.width > 0 else { return }
-        for view in [panel, viewport, titleField, dots] { view.layer?.removeAnimation(forKey: "folderOpen") }
+        for view in [panel, viewport, titleField, pageSurface, dots] { view.layer?.removeAnimation(forKey: "folderOpen") }
         resetSlide()
         positionControls()
         viewport.layer?.mask = nil
@@ -582,6 +598,8 @@ final class LauncherView: Plane, NSSearchFieldDelegate {
         let y = folderID == nil ? min(grid.maxY + 8, bounds.height - safe.bottom - 27) : grid.maxY + 7
         dots.frame = NSRect(x: grid.midX - step * CGFloat(count) / 2, y: y,
                             width: step * CGFloat(count), height: 30)
+        pageSurface.isHidden = !glass.uses(.pages) || count < 2
+        pageSurface.frame = dots.frame.insetBy(dx: -8, dy: 0)
         for i in 0..<count {
             let page = start + i
             let frame = NSRect(x: CGFloat(i) * step, y: 0, width: step, height: 30)

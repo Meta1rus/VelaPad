@@ -130,6 +130,7 @@ import PadCore
         precondition(view.cells.count == board.pages.first?.count)
         try snapshot(view, to: export, name: "grid")
         try checkGridOptions(view)
+        checkGlass(view)
         checkDockDrag(view)
         if let app = apps.first {
             let original = view.layoutState
@@ -362,6 +363,51 @@ import PadCore
         precondition(view.viewport.layer?.mask == nil)
         view.prepare()
         print("PASS · wheel down, burst, reverse, vertical preview, momentum and return")
+    }
+
+    private static func checkGlass(_ view: LauncherView) {
+        let initialTheme = view.glass
+        let state = view.layoutState
+        var theme = GlassTheme()
+        theme.tint = .violet
+        view.applyGlass(theme)
+        view.rebuild()
+        let search = view.searchSurface
+        let native = search.effect
+        precondition(!search.isHidden && search.frame.contains(view.search.frame))
+        precondition(!view.search.isBezeled && search.hitTest(.zero) == nil)
+        precondition(view.pageSurface.isHidden == (view.pageCount < 2))
+        #if compiler(>=6.2)
+        if #available(macOS 26, *), !view.reduceTransparency {
+            let glass = native as! NSGlassEffectView
+            precondition(glass.frame == search.bounds && glass.tintColor != nil && glass.style == .regular)
+            precondition(view.panel.native && view.pageSurface.native)
+        }
+        #endif
+        theme.style = .clear
+        theme.depth = 70
+        theme.roundness = 14
+        theme.parts.remove(.pages)
+        view.applyGlass(theme)
+        view.rebuild()
+        precondition(view.pageSurface.isHidden && search.effect === native)
+        if let folder = view.layoutState.board.tiles.first(where: { $0.isFolder }) {
+            view.openFolder(folder.id)
+            precondition(search.isHidden && !view.panel.isHidden)
+            if let effect = view.panel.effect { precondition(effect.frame == view.panel.bounds) }
+            view.closeFolder()
+        }
+        let surface = GlassSurface(frame: NSRect(x: 0, y: 0, width: 150, height: 80))
+        surface.configure(theme, part: .folders, opaque: true)
+        precondition(surface.effect == nil && surface.layer?.backgroundColor?.alpha == 1)
+        theme.style = .classic
+        view.applyGlass(theme)
+        view.rebuild()
+        precondition(view.panel.effect == nil && search.effect == nil && view.search.isBezeled)
+        view.applyGlass(initialTheme)
+        view.rebuild()
+        precondition(state == view.layoutState)
+        print("PASS · glass, clear, classic · native=\(native != nil) · fixed surfaces · opaque fallback · layout intact")
     }
 
     private static func checkGridOptions(_ view: LauncherView) throws {

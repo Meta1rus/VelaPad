@@ -214,6 +214,11 @@ final class TileView: NSView {
         artworkDirty = false
     }
 
+    func updateGlass() {
+        if tile.isFolder { invalidateArtwork() }
+        if selected || dropTarget { updateHighlight() }
+    }
+
     private func updateHighlight() {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -221,13 +226,16 @@ final class TileView: NSView {
         guard selected || dropTarget, let layer else { highlight?.isHidden = true; return }
         let shape = highlight ?? CALayer()
         if highlight == nil {
-            shape.cornerRadius = 19
             shape.borderWidth = 1
             layer.insertSublayer(shape, below: artwork)
             highlight = shape
         }
         shape.frame = iconFrame.insetBy(dx: -2, dy: -2)
-        shape.backgroundColor = NSColor.white.withAlphaComponent(dropTarget ? 0.38 : 0.19).cgColor
+        let theme = owner?.glass ?? GlassTheme()
+        let tinted = theme.uses(.folders)
+        shape.cornerRadius = tinted ? min(shape.bounds.width / 2, theme.radius(for: .folders) * 0.65) : 19
+        let color = tinted ? theme.color ?? .white : NSColor.white
+        shape.backgroundColor = color.withAlphaComponent(dropTarget ? 0.38 : 0.19).cgColor
         shape.borderColor = NSColor.white.withAlphaComponent(dropTarget ? 0.95 : 0.38).cgColor
         shape.isHidden = false
     }
@@ -282,17 +290,29 @@ final class TileView: NSView {
 
     private func drawFolder(_ rect: NSRect) {
         let body = rect.insetBy(dx: rect.width * 0.087, dy: rect.height * 0.087)
-        let path = NSBezierPath(roundedRect: body, xRadius: body.width * 0.23, yRadius: body.height * 0.23)
+        let theme = owner?.glass ?? GlassTheme()
+        let enabled = theme.uses(.folders)
+        let radius = body.width * (enabled ? 0.10 + 0.002 * CGFloat(theme.roundness) : 0.23)
+        let path = NSBezierPath(roundedRect: body, xRadius: radius, yRadius: radius)
         NSGraphicsContext.saveGraphicsState()
         let shadow = NSShadow()
         shadow.shadowBlurRadius = 4
         shadow.shadowOffset = NSSize(width: 0, height: -2)
         shadow.shadowColor = .black.withAlphaComponent(0.24)
         shadow.set()
-        NSColor(white: 0.9, alpha: 0.25).setFill()
+        let opaque = owner?.reduceTransparency == true
+        let fill = enabled ? theme.fill(opaque: opaque, native: false) : NSColor(white: 0.9, alpha: 0.25)
+        fill.setFill()
         path.fill()
         NSGraphicsContext.restoreGraphicsState()
-        NSColor.white.withAlphaComponent(0.32).setStroke()
+        // Keep small folder previews in the cached icon bitmap. Only the
+        // opened folder needs a live glass layer during page transitions.
+        if enabled && !opaque {
+            let shine: CGFloat = theme.style == .regular ? 0.28 : 0.16
+            NSGradient(starting: .white.withAlphaComponent(shine),
+                       ending: .white.withAlphaComponent(0.035))?.draw(in: path, angle: 62)
+        }
+        NSColor.white.withAlphaComponent(enabled ? 0.46 : 0.32).setStroke()
         path.lineWidth = 0.8
         path.stroke()
         let cell = body.width * 0.27
